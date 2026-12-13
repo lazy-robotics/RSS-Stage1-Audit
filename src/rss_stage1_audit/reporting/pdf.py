@@ -524,10 +524,26 @@ class _Book:
             day = end
 
 
+def _needs_cjk_font(review: Stage1Review, is_zh: bool) -> bool:
+    if is_zh:
+        return True
+    # Exclude zh-only verdict strings that are never rendered in English PDFs.
+    scan = review
+    if review.stage1_verdict is not None:
+        scan = review.model_copy(
+            update={
+                "stage1_verdict": review.stage1_verdict.model_copy(
+                    update={"label_zh": "", "summary_zh": ""},
+                ),
+            },
+        )
+    return bool(re.search(r"[\u3400-\u9fff]", scan.model_dump_json()))
+
+
 def render_pdf(review: Stage1Review, out_path: str | Path, lang: str = "zh") -> Path:
     t = Labels(lang)
     path = Path(out_path)
-    font = _font(t.zh or bool(re.search(r"[\u3400-\u9fff]", review.model_dump_json())))
+    font = _font(_needs_cjk_font(review, t.zh))
     path.parent.mkdir(parents=True, exist_ok=True)
     with mpl.rc_context({"pdf.fonttype": 42, "text.usetex": False}), PdfPages(
         path, metadata={"CreationDate": None, "Title": "RSS-Stage1-Audit | RSS 2027 Stage 1"},

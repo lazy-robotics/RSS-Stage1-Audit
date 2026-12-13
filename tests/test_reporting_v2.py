@@ -645,3 +645,16 @@ def test_stage1_verdict_renders_in_markdown_and_pdf_for_legacy_json(tmp_path: Pa
         for banned in BANNED_STRINGS:
             assert banned not in content
         assert (verdict.label_zh if lang == "zh" else verdict.label_en) in content
+
+
+def test_english_pdf_ignores_zh_only_verdict_fields_for_cjk_font_check(tmp_path: Path) -> None:
+    from rss_stage1_audit.reporting.pdf import _needs_cjk_font
+
+    review = _build_v2_review()
+    verdict = resolve_stage1_verdict(review)
+    review = review.model_copy(update={"stage1_verdict": verdict})
+    assert _needs_cjk_font(review, is_zh=False) is False
+    assert _needs_cjk_font(review, is_zh=True) is True
+    out = render_pdf(review, tmp_path / "en_no_cjk.pdf", lang="en")
+    assert out.is_file() and out.stat().st_size > 10_000
+
