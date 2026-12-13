@@ -1,0 +1,62 @@
+protocol_id: rss2027_stage1
+protocol_version: "1.0.0"
+venue: "Robotics: Science and Systems (RSS) 2027 — Stage 1 Extended Abstract"
+page_budget:
+  content_pages_max: 5
+  references_pages_max: 1
+  in_body_appendix_counts_toward_content: true
+  external_supplements_ignored: true
+
+axes:
+  value_of_hypothesis:
+    role: primary
+    scale_min: 1
+    scale_max: 4
+    labels:
+      1: "Limited Interest"
+      2: "Possibly Interesting"
+      3: "Interesting"
+      4: "Strongly Interesting"
+    anchor_descriptions:
+      1: "Hypothesis is of limited interest and is not likely to have impact on the robotics community."
+      2: "Hypothesis is unclear and/or value of the hypothesis is not sufficiently motivated or clear."
+      3: "Interesting hypothesis that will have impact on a limited subfield of the community."
+      4: "Excellent hypothesis that will have significant impact on the robotics community (including paradigm-level adoptability even over established math primitives)."
+    diagnostic_checks:
+      - "first_principles_problem_relevance"
+      - "scientific_originality"
+      - "delta_vs_closest_prior"
+      - "community_impact_and_adoption"
+      - "falsifiability"
+      - "core_modeling_assumptions"
+
+  feasibility_of_conclusion:
+    role: secondary
+    scale_min: 1
+    scale_max: 4
+    labels:
+      1: "Weak"
+      2: "Limited"
+      3: "Good"
+      4: "Very Strong"
+    anchor_descriptions:
+      1: "It will be very challenging to provide support or decisive falsification for the hypothesis."
+      2: "Only part of the hypothesis can be supported or falsified."
+      3: "The hypothesis can be supported or falsified in a manner that provides solid evidence for a conclusion."
+      4: "The hypothesis can clearly be supported or falsified and provide very strong evidence for a conclusion within the ~7-week Stage 2 window."
+    diagnostic_checks:
+      - "math_and_physical_consistency"
+      - "causal_identifiability"
+      - "preliminary_empirical_signal"
+      - "experimental_discriminative_power"
+      - "resource_and_hardware_realism"
+      - "seven_week_blocking_risk"
+
+policies:
+  negative_results_valued_equally: true
+  allow_preliminary_or_incomplete_experiments: true
+  condensed_related_work_expected: true
+  do_not_penalize_implicit_hypothesis_heading: true
+  do_not_penalize_stage2_routine_validation_on_feasibility: true
+  uncalibrated_accept_probability_enabled: false
+  author_side_diagnostic_only: true

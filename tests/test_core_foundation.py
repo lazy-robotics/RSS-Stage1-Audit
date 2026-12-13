@@ -1,0 +1,379 @@
+"""Offline regression tests for the Stage 1 core."""
+
+import hashlib
+import json
+from dataclasses import replace
+from io import BytesIO
+from subprocess import CompletedProcess
+from unittest.mock import patch
+
+import pytest
+from pydantic import ValidationError
+from pypdf import PdfWriter
+
+from rss_stage1_audit.cohorts.matching import select_and_audit_cohort
+from rss_stage1_audit.cohorts.taxonomy import classify_contribution
+from rss_stage1_audit.evidence.blind import BlindedDocument, blind_document
+from rss_stage1_audit.evidence.extract import build_evidence_pack
+from rss_stage1_audit.ingestion.pdf import (
+    check_stage1_page_budget, load_document, run_deterministic_arithmetic_checks,
+)
+from rss_stage1_audit.ingestion.program_index import load_manifest, parse_program_index, save_manifest
+from rss_stage1_audit.protocol import (
+    ExecutionMode, FEASIBILITY_OF_CONCLUSION_LABELS, VALUE_OF_HYPOTHESIS_LABELS,
+    load_rss2027_protocol,
+)
+from rss_stage1_audit.providers import create_provider, parse_json_object
+from rss_stage1_audit.providers.cache import ContentAddressedCache, image_content_hashes
+from rss_stage1_audit.schema import (
+    AxisComparisonStats, AxisReview, ExtractionStatus, RoleReview, Stage1Review,
+)
+
+
+def manuscript(doc_id: str, title: str, body: str) -> BlindedDocument:
+    return BlindedDocument(doc_id, title, body, extraction_valid=True, blinding_passed=True)
+
+
+@pytest.fixture
+def candidate() -> BlindedDocument:
+    return manuscript("candidate", "Visuomotor diffusion policy",
+                      "Imitation learning with tactile feedback for manipulation. " * 12)
+
+
+def test_invalid_axis_score_is_rejected():
+    data = dict(status="SCORED", label="Untrusted", justification="Evidence in E001")
+    for score in [5, 0, 3.0, True, "3", None]:
+        with pytest.raises(ValidationError):
+            AxisReview(**data, score=score)
+    for score, label in VALUE_OF_HYPOTHESIS_LABELS.items():
+        axis = AxisReview(**data, score=score)
+        assert axis.label == label
+        role = RoleReview(
+            role_name="reviewer", model="test", value_of_hypothesis=axis,
+            feasibility_of_conclusion=axis, scientific_risks=[], key_strengths=[], notes="",
+        )
+        assert role.feasibility_of_conclusion.label == FEASIBILITY_OF_CONCLUSION_LABELS[score]
+        assert role.value_of_hypothesis.label == label
+        assert RoleReview.model_validate_json(role.model_dump_json()) == role
+    with pytest.raises(ValidationError):
+        AxisReview(status="INVALID", score=1, justification="Bad output")
+    unknown = AxisReview(status="INSUFFICIENT_EVIDENCE", label="Good", justification="No quote")
+    assert unknown.label == "" and unknown.score is None
+
+
+def test_protocol_and_stage1_schema():
+    protocol = load_rss2027_protocol()
+    assert protocol["timeline"]["extension_window_days"] == 49
+    assert VALUE_OF_HYPOTHESIS_LABELS == {
+        1: "Limited Interest", 2: "Possibly Interesting", 3: "Interesting", 4: "Strongly Interesting",
+    }
+    assert FEASIBILITY_OF_CONCLUSION_LABELS == {1: "Weak", 2: "Limited", 3: "Good", 4: "Very Strong"}
+    schema = Stage1Review.model_json_schema()
+    assert schema["additionalProperties"] is False
+    assert schema["properties"]["protocol_id"]["const"] == "rss2027_stage1"
+    assert schema["properties"]["schema_version"]["const"] == "1.0.0"
+    assert not {"p_accept", "experiments"}.intersection(schema["properties"])
+
+
+def test_stage1_json_round_trip(candidate):
+    axis = {"status": "SCORED", "score": 3, "label": "Wrong", "justification": "See E001"}
+    record = {
+        "candidate_id": candidate.doc_id, "candidate_title": candidate.title,
+        "contribution_profile": classify_contribution(candidate.title, candidate.blind_text).model_dump(),
+        "hypothesis_card": {
+            "core_hypothesis": "Contact improves stability.",
+            "falsification_criterion": "No reduction in drift.",
+            "negative_result_value": "Bounds the benefit of contact.",
+            "impact_scope": "limited_subfield", "adoption_potential_summary": "Robot manipulation.",
+        },
+        "value_of_hypothesis": axis, "feasibility_of_conclusion": axis,
+        "role_reviews": [], "model_disagreements": [], "scientific_risks": [],
+        "deterministic_checks": [], "extension_charter": [],
+        "audit": {
+            "execution_mode": "local_offline", "blinding_passed": True, "extraction_valid": True,
+            "cohort_audited": False, "models_used": [], "images_delivered_by_model": {},
+            "warnings": [], "notes": [],
+        },
+    }
+    review = Stage1Review.model_validate_json(json.dumps(record))
+    assert review.value_of_hypothesis.label == "Interesting"
+    assert review.feasibility_of_conclusion.label == "Good"
+    assert Stage1Review.model_validate_json(review.model_dump_json()) == review
+    with pytest.raises(ValidationError):
+        Stage1Review.model_validate_json(json.dumps({**record, "experiments": []}))
+
+
+def test_comparison_rates():
+    stats = AxisComparisonStats(wins=1, losses=2, ties=1, unstable_or_insufficient=2, incomparable=2)
+    assert stats.advantage_ratio == 0.375 and stats.coverage == 0.5
+    empty = AxisComparisonStats(wins=0, losses=0, ties=0, unstable_or_insufficient=1, incomparable=0)
+    assert empty.advantage_ratio is None and empty.coverage == 0
+
+
+def test_empty_pdf_cannot_enter_comparison(tmp_path, candidate):
+    path = tmp_path / "scan.pdf"
+    writer = PdfWriter()
+    writer.add_blank_page(width=600, height=800)
+    writer.write(path)
+    loaded = load_document(path, title="Imitation learning")
+    assert loaded.raw_text == ""
+    assert loaded.extraction_status == ExtractionStatus.EXTRACTION_FAILED
+    assert loaded.extraction_error and loaded.page_texts == [""]
+    empty = blind_document(loaded)
+    assert not empty.extraction_valid
+    profile = classify_contribution(candidate.title, candidate.blind_text)
+    cohort = select_and_audit_cohort(candidate, profile, [empty])
+    assert cohort.selected_peers == cohort.adjacent_peers == []
+    assert "scan" in cohort.excluded and cohort.audit.mean_similarity is None
+    with pytest.raises(ValueError):
+        select_and_audit_cohort(empty, profile, [candidate])
+    assert check_stage1_page_budget(replace(loaded, page_count=6)) is None
+    assert check_stage1_page_budget(replace(loaded, page_count=7))
+
+
+def test_extraction_gates_and_short_template(tmp_path):
+    path = tmp_path / "paper.md"
+    for text in ("a " * 399, "a" * 450 + "\x01" * 220):
+        path.write_text(text, encoding="utf-8")
+        assert load_document(path).extraction_status == ExtractionStatus.EXTRACTION_FAILED
+    path.write_text("a" * 400, encoding="utf-8")
+    assert load_document(path).extraction_status == ExtractionStatus.NATIVE_OK
+    path.write_text("Author\nAbstract\n" + "x" * 41 + "\nReferences\n" + "cites " * 100,
+                    encoding="utf-8")
+    doc = load_document(path)
+    assert doc.extraction_status == ExtractionStatus.NATIVE_OK
+    assert not blind_document(doc).extraction_valid
+
+
+def test_stage1_in_body_appendix_is_preserved(tmp_path):
+    path = tmp_path / "paper.md"
+    path.write_text(
+        "Title\nAlice Smith, University of Example\n## Abstract\n"
+        "Our contribution is evaluated on physical robots. "
+        + "We measure force in controlled tests. " * 20
+        + "\nRSS 2027 ICRA IROS CoRL Robotics: Science and Systems\n"
+        "alice@lab.edu https://github.com/team/project https://project.example/demo\n"
+        "10.15607/RSS.2025.XXI.003 roboticsproceedings.org/rss21/p003.pdf\n"
+        "## Appendix A\nA critical in-body derivation.\n## References\n[1] Unrelated citation.",
+        encoding="utf-8",
+    )
+    doc = blind_document(load_document(path))
+    assert doc.blinding_passed and doc.extraction_valid
+    assert "Appendix A\nA critical in-body derivation." in doc.blind_text
+    for leak in ("Alice", "University", "RSS", "ICRA", "IROS", "CoRL", "Robotics:", "10.15607",
+                 "github.com", "project.example", "roboticsproceedings", "@", "Unrelated"):
+        assert leak not in doc.blind_text
+
+
+def test_blinding_allows_engineering_at_notation_but_blocks_residual_email(tmp_path):
+    path = tmp_path / "metrics.md"
+    path.write_text(
+        "## Abstract\n"
+        "Success Rate (@10 mm) improves at 100 Hz (@100 Hz) with Recall@5 = 92%. "
+        + "We evaluate contact-rich manipulation in closed loop. " * 15,
+        encoding="utf-8",
+    )
+    doc = blind_document(load_document(path))
+    assert doc.extraction_valid and doc.blinding_passed
+    assert "(@10 mm)" in doc.blind_text
+
+    leak_path = tmp_path / "leak.md"
+    leak_path.write_text(
+        "## Abstract\nContact bob@stanford for dataset access. " + "We test robotic policies. " * 20,
+        encoding="utf-8",
+    )
+    leaked = blind_document(load_document(leak_path))
+    assert not leaked.blinding_passed and any("possible email" in f for f in leaked.audit_findings)
+
+
+def test_pdf_surrogate_characters_are_sanitized(tmp_path):
+    path = tmp_path / "surrogate.pdf"
+    writer = PdfWriter()
+    writer.add_blank_page(width=600, height=800)
+    writer.write(path)
+
+    class _FakePage:
+        def extract_text(self):
+            return "## Abstract\nContact force \ud835\udc53 exceeds limit. " + "We test robotic policies. " * 25
+
+    class _FakeReader:
+        pages = [_FakePage()]
+
+    with patch("rss_stage1_audit.ingestion.pdf.PdfReader", return_value=_FakeReader()):
+        loaded = load_document(path)
+    assert loaded.extraction_status == ExtractionStatus.NATIVE_OK
+    loaded.raw_text.encode("utf-8")  # Must not raise UnicodeEncodeError
+    doc = blind_document(loaded)
+    pack = build_evidence_pack(doc, "extractive")
+    assert pack.snippets and all(s.content_sha256 for s in pack.snippets)
+
+
+def test_image_content_change_invalidates_cache(tmp_path):
+    cache = ContentAddressedCache(tmp_path / "cache")
+    path = tmp_path / "same-name.png"
+
+    def key(text: bytes) -> str:
+        return cache.make_key("role", "test", "prompt", "1.0.0",
+                              hashlib.sha256(text).hexdigest(), image_content_hashes([path]))
+
+    path.write_bytes(b"original")
+    cache.put(key(b"text"), {"review": "A"})
+    assert cache.get(key(b"text")) == {"review": "A"}
+    assert cache.get(key(b"changed")) is None
+    path.write_bytes(b"different")
+    assert cache.get(key(b"text")) is None
+
+
+def test_same_track_filter_excludes_sensor_only_paper(candidate):
+    sensor = manuscript("sensor", "LightTact: an optical tactile fingertip sensor",
+                        "Tactile feedback for manipulation. Sensor design and calibration. " * 9)
+    peer = manuscript("policy", "Force policy", "We train a diffusion policy. " * 20)
+    profile = classify_contribution(candidate.title, candidate.blind_text)
+    assert profile.primary_type == "learned_policy"
+    cohort = select_and_audit_cohort(candidate, profile, [sensor, peer, candidate, replace(peer, doc_id="copy")])
+    assert [p.doc.doc_id for p in cohort.selected_peers] == ["policy"]
+    assert [p.doc.doc_id for p in cohort.adjacent_peers] == ["sensor"]
+    assert cohort.adjacent_peers[0].profile.primary_type == "sensor_design"
+    assert set(cohort.excluded) == {"candidate", "copy"}
+    mixed = select_and_audit_cohort(candidate, profile, [sensor, peer], strict_same_track=False)
+    assert len(mixed.selected_peers) == 2
+
+
+@pytest.mark.parametrize(("title", "expected"), [
+    ("A tendon-driven linkage hand", "hardware_mechanism"),
+    ("Certifiable Gradient-Based Contact-Rich Manipulation via Smoothing-Error Reachable Tubes",
+     "control_theory"),
+    ("Certifiable tube control with Lyapunov barrier functions", "control_theory"),
+    ("Flow matching for visuomotor policies", "learned_policy"),
+    ("SLAM and pose estimation", "perception_estimation"),
+    ("Collision-free motion planning", "planning_motion"),
+    ("System integration for field deployment", "system_integration"),
+    ("Unspecified contribution", "unknown"),
+])
+def test_taxonomy(title, expected):
+    assert classify_contribution(title, "").primary_type == expected
+
+
+def test_pool_is_reaudited_after_final_selection(candidate):
+    profile = classify_contribution(candidate.title, candidate.blind_text)
+    peers = [
+        manuscript(f"p{i}", "Diffusion policy",
+                   "Tactile feedback for manipulation. " * (i + 1)
+                   + "Bimanual reaching in simulation. " * (13 - i)) for i in range(12)
+    ]
+    for k, expected in [(10, "full_cohort"), (6, "small_cohort"), (3, "pairwise_only"), (2, "audit_only")]:
+        cohort = select_and_audit_cohort(candidate, profile, peers, k=k)
+        scores = [p.similarity for p in cohort.selected_peers]
+        assert scores == sorted(scores, reverse=True)
+        assert len(scores) == cohort.audit.k_peers == k
+        assert cohort.audit.cohort_tier == expected
+        assert cohort.audit.mean_similarity == sum(scores) / k
+        assert cohort.audit.min_similarity == min(scores)
+
+
+def test_full_view_has_no_hidden_truncation():
+    text = "A" * 32498 + "中间证据" + "B" * 32498
+    pack = build_evidence_pack(manuscript("long", "Long paper", text), view="full")
+    assert pack.kept_char_count == pack.raw_char_count == 65_000
+    assert pack.compression_ratio == 1
+    assert pack.snippets[0].char_span == (0, 65_000)
+    assert pack.snippets[0].text == text
+
+
+def test_extractive_spans_are_verbatim_and_budgeted():
+    body = (
+        "A challenging problem.\n\nWe hypothesize a lower error.\n\nUnlike prior work, we add feedback."
+        "\n\nPreliminary results include 42 trials.\n\nWe propose a mechanism " + "x" * 8000
+    )
+    pack = build_evidence_pack(manuscript("p", "Example", body))
+    assert pack.missing_categories == ["limitations_and_plan"]
+    assert pack.kept_char_count < pack.raw_char_count
+    assert len({s.category for s in pack.snippets}) == 5
+    for snippet in pack.snippets:
+        start, end = snippet.char_span
+        assert body[start:end] == snippet.text
+        assert hashlib.sha256(snippet.text.encode()).hexdigest() == snippet.content_sha256
+
+
+def test_deterministic_arithmetic_check_flags_mismatch():
+    flags = run_deterministic_arithmetic_checks("17/20 (90%), 17/20 (85%), 2/3 (66.7%)")
+    assert len(flags) == 1 and "17/20" in flags[0] and "85%" in flags[0]
+
+
+def test_section_headings_guide_selection_without_counting_empty_sections():
+    text = "I. Hypothesis\nContact reduces drift.\n## Results\nErrors fell.\n## Limitations\n"
+    pack = build_evidence_pack(manuscript("p", "Sections", text))
+    assert [(s.category, s.text) for s in pack.snippets] == [
+        ("hypothesis", "Contact reduces drift."), ("preliminary_evidence", "Errors fell."),
+    ]
+    assert "limitations_and_plan" in pack.missing_categories
+
+
+def test_windows_unicode_paths(tmp_path, monkeypatch):
+    path = tmp_path / "机器人研究" / "手稿.txt"
+    path.parent.mkdir()
+    text = "机器人触觉传感与控制实验。" * 50
+    path.write_text(text, encoding="utf-8")
+    assert load_document(path).raw_text == text
+    cache_dir = path.parent / "缓存"
+    monkeypatch.setenv("RSS_STAGE1_AUDIT_CACHE_DIR", str(cache_dir))
+    cache = ContentAddressedCache()
+    assert cache.cache_dir == cache_dir
+    key = cache.make_key("审查", "模型", "提示", "1.0.0", load_document(path).content_sha256)
+    cache.put(key, {"结果": "内容"})
+    assert ContentAddressedCache().get(key) == {"结果": "内容"}
+
+
+def test_program_manifest(tmp_path):
+    html = """
+    <!-- <a href="/2025/program/papers/2/">hidden</a> -->
+    <a href="/2025/program/papers/1/"><b>Force &amp; Motion</b></a>
+    <a href="1/">duplicate</a><a href="/2025/program/">Sessions</a>
+    """
+    papers = parse_program_index(html, 2025)
+    assert len(papers) == 1 and papers[0].title == "Force & Motion"
+    assert papers[0].url == "https://roboticsconference.org/2025/program/papers/1/"
+    path = tmp_path / "manifest.json"
+    pin = save_manifest(papers, 2025, path)
+    assert load_manifest(path, pin) == papers
+    path.write_text(path.read_text().replace("Force", "Altered"))
+    with pytest.raises(ValueError, match="SHA-256"):
+        load_manifest(path)
+
+
+def test_provider_transports(tmp_path, monkeypatch):
+    path = tmp_path / "图.png"
+    path.write_bytes(b"image")
+    codex = create_provider("codex:test:high")
+    with patch("rss_stage1_audit.providers.codex_cli.subprocess.run") as run:
+        run.return_value = CompletedProcess([], 0, stdout='{"ok": true}')
+        response = codex.complete("审查", [path])
+        args = run.call_args.args[0]
+        assert args[:7] == ["codex", "exec", "--ephemeral", "--skip-git-repo-check", "-s", "read-only", "-m"]
+        assert 'web_search="disabled"' in args and 'model_reasoning_effort="high"' in args
+        assert args[args.index("-i") + 1] == str(path)
+        assert run.call_args.kwargs["input"] == "审查" and run.call_args.kwargs["timeout"] == 960
+        assert response.execution_mode == ExecutionMode.REMOTE_NO_TOOLS
+        assert response.images_delivered and parse_json_object(response.raw_text) == {"ok": True}
+
+    monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
+    local = create_provider("ollama:vision:7b")
+    assert local.model == "vision:7b" and local.execution_mode == ExecutionMode.LOCAL_OFFLINE
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    remote = create_provider("openai:gemini-test")
+    with patch("rss_stage1_audit.providers.openai_compat.urlopen") as send:
+        send.side_effect = lambda *a, **kw: BytesIO(b'{"choices":[{"message":{"content":"{}"}}]}')
+        assert remote.complete("review", [path]).images_delivered
+        req = send.call_args.args[0]
+        assert req.full_url.endswith("/v1beta/openai/chat/completions")
+        assert req.headers["Authorization"] == "Bearer test-key"
+        content = json.loads(req.data)["messages"][0]["content"]
+        assert content[1] == {"type": "image_url", "image_url": {"url": "data:image/png;base64,aW1hZ2U="}}
+        assert not local.complete("text only").images_delivered
+
+
+@pytest.mark.parametrize("raw", ["", "{}", "[]", "bad", "null", '{"x": NaN}', "{} extra"])
+def test_invalid_provider_output(raw):
+    with pytest.raises(ValueError):
+        parse_json_object(raw)

@@ -1,0 +1,550 @@
+{
+  "value_of_hypothesis": {
+    "status": "SCORED",
+    "score": 4,
+    "label": "Strongly Interesting",
+    "justification": "Value of Hypothesis — Advocate [4, 4, 4] vs Skeptic [3, 3, 4] → Area Chair [4] (adjudicated 4). Siding with Advocate: inertial wrench decoupling is a high-value empirical boundary condition that makes Stage 2 informative even under falsification.",
+    "evidence_quotes": [],
+    "counterarguments": [],
+    "why_not_higher": ""
+  },
+  "feasibility_of_conclusion": {
+    "status": "SCORED",
+    "score": 4,
+    "label": "Very Strong",
+    "justification": "Unanimous 4/4 across all panel samples; controlled perturbations decisively resolve the core claim within 49 days.",
+    "evidence_quotes": [],
+    "counterarguments": [],
+    "why_not_higher": ""
+  },
+  "schema_version": "1.0.0",
+  "protocol_id": "rss2027_stage1",
+  "candidate_id": "synthetic_stage1_demo",
+  "candidate_title": "Event-Triggered Variable Compliance for Contact-Rich Robotic Insertion (Synthetic Example)",
+  "contribution_profile": {
+    "primary_type": "learned_policy",
+    "secondary_types": [
+      "control_theory"
+    ],
+    "embodiment": "7-DoF manipulator with wrist F/T sensor",
+    "validation_paradigm": "Simulation + bounded real-arm transfer",
+    "keywords": [
+      "contact-rich manipulation",
+      "variable compliance",
+      "event-triggered control"
+    ]
+  },
+  "hypothesis_card": {
+    "core_hypothesis": "Coupling contact-event innovation with online compliance adaptation improves insertion reliability over fixed or velocity-scheduled impedance without slowing free-space motion.",
+    "falsification_criterion": "Falsified if budget-matched velocity-scheduled impedance matches insertion success within 5 pp across held-out clearances and wrench perturbations.",
+    "negative_result_value": "Clarifies whether explicit contact-event gating justifies its sensor complexity over simpler impedance schedules.",
+    "impact_scope": "broad_robotics_community",
+    "adoption_potential_summary": "Drop-in control wrapper compatible with any visuomotor policy outputting end-effector targets."
+  },
+  "role_reviews": [
+    {
+      "value_of_hypothesis": {
+        "status": "SCORED",
+        "score": 4,
+        "label": "Strongly Interesting",
+        "justification": "Event-triggered compliance control decouples free-space speed from contact safety using a minimal transferable architectural primitive.",
+        "evidence_quotes": [
+          "Compliance gain adapts continuously from wrist wrench innovation."
+        ],
+        "counterarguments": [
+          "Requires verifying advantage over fixed low-impedance tuning."
+        ],
+        "why_not_higher": ""
+      },
+      "feasibility_of_conclusion": {
+        "status": "SCORED",
+        "score": 4,
+        "label": "Very Strong",
+        "justification": "Working simulator and single-arm testbed allow decisive support or falsification within 49 days.",
+        "evidence_quotes": [
+          "Preliminary 50-trial peg insertion improves 64% -> 88%."
+        ],
+        "counterarguments": [],
+        "why_not_higher": ""
+      },
+      "role_name": "Advocate",
+      "model": "codex:gpt-6.3-astra",
+      "scientific_risks": [],
+      "key_strengths": [
+        "Broadly reusable control principle",
+        "Clear falsification criterion"
+      ],
+      "notes": "Strong paradigm candidate for contact-rich manipulation."
+    },
+    {
+      "value_of_hypothesis": {
+        "status": "SCORED",
+        "score": 3,
+        "label": "Interesting",
+        "justification": "Genuine contact bottleneck, but wrist wrench transients from inertial acceleration may confound event detection.",
+        "evidence_quotes": [],
+        "counterarguments": [
+          "Simple velocity-scheduled impedance might achieve comparable robustness."
+        ],
+        "why_not_higher": "Needs clean separation between contact transitions and free-space inertial forces."
+      },
+      "feasibility_of_conclusion": {
+        "status": "SCORED",
+        "score": 4,
+        "label": "Very Strong",
+        "justification": "All discriminating ablations run cleanly on the existing simulation and Franka pipeline within 7 weeks.",
+        "evidence_quotes": [],
+        "counterarguments": [],
+        "why_not_higher": ""
+      },
+      "role_name": "Skeptic",
+      "model": "openai:gemini-4-pro",
+      "scientific_risks": [
+        {
+          "category": "modeling_assumption",
+          "severity": "high",
+          "stage": "stage1_blocking",
+          "title": "Inertial wrench transients may trigger false compliance switches",
+          "detail": "High-acceleration free-space motions induce wrist force spikes unrelated to external contact.",
+          "evidence_quote": "Compliance gain adapts continuously from wrist wrench innovation."
+        },
+        {
+          "category": "statistical_validity",
+          "severity": "medium",
+          "stage": "stage2_routine",
+          "title": "Replicate across 3 training seeds and matched impedance budgets",
+          "detail": "Preliminary evaluation uses 1 training seed and 50 rollouts; expand to 3 seeds x 200 paired trials in Stage 2.",
+          "evidence_quote": "Preliminary 50-trial peg insertion improves 64% -> 88%."
+        }
+      ],
+      "key_strengths": [
+        "Clean mathematical specification"
+      ],
+      "notes": "Distinguished 1 modeling blocker from routine Stage 2 replication."
+    },
+    {
+      "value_of_hypothesis": {
+        "status": "SCORED",
+        "score": 4,
+        "label": "Strongly Interesting",
+        "justification": "Value of Hypothesis — Advocate [4, 4, 4] vs Skeptic [3, 3, 4] → Area Chair [4] (adjudicated 4). Siding with Advocate: inertial wrench decoupling is a high-value empirical boundary condition that makes Stage 2 informative even under falsification.",
+        "evidence_quotes": [],
+        "counterarguments": [],
+        "why_not_higher": ""
+      },
+      "feasibility_of_conclusion": {
+        "status": "SCORED",
+        "score": 4,
+        "label": "Very Strong",
+        "justification": "Unanimous 4/4 across all panel samples; controlled perturbations decisively resolve the core claim within 49 days.",
+        "evidence_quotes": [],
+        "counterarguments": [],
+        "why_not_higher": ""
+      },
+      "role_name": "Area Chair",
+      "model": "codex:gpt-6.3-astra",
+      "scientific_risks": [],
+      "key_strengths": [
+        "Clear paradigm reach",
+        "Tractable 7-week falsification"
+      ],
+      "notes": "Synthetic anonymized example illustrating RSS-Stage1-Audit v0.2 dashboard output."
+    }
+  ],
+  "panel_summary": {
+    "runs_per_model": 2,
+    "panel_models": [
+      "codex:gpt-6.3-astra",
+      "openai:gemini-4-pro"
+    ],
+    "advocate_hypothesis": {
+      "scores": [
+        4,
+        4,
+        4,
+        3
+      ],
+      "median": 4.0,
+      "mean": 3.75,
+      "min_score": 3,
+      "max_score": 4,
+      "agreement_ratio": 0.75
+    },
+    "advocate_feasibility": {
+      "scores": [
+        4,
+        4,
+        4,
+        4
+      ],
+      "median": 4.0,
+      "mean": 4.0,
+      "min_score": 4,
+      "max_score": 4,
+      "agreement_ratio": 1.0
+    },
+    "skeptic_hypothesis": {
+      "scores": [
+        3,
+        3,
+        4,
+        3
+      ],
+      "median": 3.0,
+      "mean": 3.25,
+      "min_score": 3,
+      "max_score": 4,
+      "agreement_ratio": 0.75
+    },
+    "skeptic_feasibility": {
+      "scores": [
+        4,
+        4,
+        3,
+        4
+      ],
+      "median": 4.0,
+      "mean": 3.75,
+      "min_score": 3,
+      "max_score": 4,
+      "agreement_ratio": 0.75
+    },
+    "chair_hypothesis": {
+      "scores": [
+        4,
+        4
+      ],
+      "median": 4.0,
+      "mean": 4.0,
+      "min_score": 4,
+      "max_score": 4,
+      "agreement_ratio": 1.0
+    },
+    "chair_feasibility": {
+      "scores": [
+        4,
+        4
+      ],
+      "median": 4.0,
+      "mean": 4.0,
+      "min_score": 4,
+      "max_score": 4,
+      "agreement_ratio": 1.0
+    }
+  },
+  "model_disagreements": [
+    "Value of Hypothesis — Advocate [4, 4, 4, 3] vs Skeptic [3, 3, 4, 3] → Area Chair [4, 4] (adjudicated 4)."
+  ],
+  "scientific_risks": [
+    {
+      "category": "modeling_assumption",
+      "severity": "high",
+      "stage": "stage1_blocking",
+      "title": "Inertial wrench transients may trigger false compliance switches",
+      "detail": "High-acceleration free-space motions induce wrist force spikes unrelated to external contact.",
+      "evidence_quote": "Compliance gain adapts continuously from wrist wrench innovation."
+    },
+    {
+      "category": "statistical_validity",
+      "severity": "medium",
+      "stage": "stage2_routine",
+      "title": "Replicate across 3 training seeds and matched impedance budgets",
+      "detail": "Preliminary evaluation uses 1 training seed and 50 rollouts; expand to 3 seeds x 200 paired trials in Stage 2.",
+      "evidence_quote": "Preliminary 50-trial peg insertion improves 64% -> 88%."
+    }
+  ],
+  "deterministic_checks": [],
+  "comparison": {
+    "view": "extractive",
+    "cohort_tier": "small_cohort",
+    "k_peers": 6,
+    "hypothesis_stats": {
+      "wins": 4,
+      "losses": 0,
+      "ties": 2,
+      "unstable_or_insufficient": 0,
+      "incomparable": 0,
+      "advantage_ratio": 0.8333333333333334,
+      "coverage": 1.0
+    },
+    "feasibility_stats": {
+      "wins": 1,
+      "losses": 0,
+      "ties": 5,
+      "unstable_or_insufficient": 0,
+      "incomparable": 0,
+      "advantage_ratio": 0.5833333333333334,
+      "coverage": 1.0
+    },
+    "swap_flip_rate": 0.0,
+    "peer_results": [
+      {
+        "peer_id": "RSS_Peer_01",
+        "peer_title": "Synthetic Same-Track Policy Peer #1",
+        "peer_track": "learned_policy",
+        "hypothesis_outcome": "A_STRONGER",
+        "feasibility_outcome": "A_STRONGER",
+        "hypothesis_swap_consistent": true,
+        "feasibility_swap_consistent": true,
+        "summary": "Both orders agree cleanly under RSS 2027 Stage 1 criteria.",
+        "raw_calls": []
+      },
+      {
+        "peer_id": "RSS_Peer_02",
+        "peer_title": "Synthetic Same-Track Policy Peer #2",
+        "peer_track": "learned_policy",
+        "hypothesis_outcome": "A_STRONGER",
+        "feasibility_outcome": "EQUIVALENT",
+        "hypothesis_swap_consistent": true,
+        "feasibility_swap_consistent": true,
+        "summary": "Both orders agree cleanly under RSS 2027 Stage 1 criteria.",
+        "raw_calls": []
+      },
+      {
+        "peer_id": "RSS_Peer_03",
+        "peer_title": "Synthetic Same-Track Policy Peer #3",
+        "peer_track": "learned_policy",
+        "hypothesis_outcome": "A_STRONGER",
+        "feasibility_outcome": "EQUIVALENT",
+        "hypothesis_swap_consistent": true,
+        "feasibility_swap_consistent": true,
+        "summary": "Both orders agree cleanly under RSS 2027 Stage 1 criteria.",
+        "raw_calls": []
+      },
+      {
+        "peer_id": "RSS_Peer_04",
+        "peer_title": "Synthetic Same-Track Policy Peer #4",
+        "peer_track": "learned_policy",
+        "hypothesis_outcome": "A_STRONGER",
+        "feasibility_outcome": "EQUIVALENT",
+        "hypothesis_swap_consistent": true,
+        "feasibility_swap_consistent": true,
+        "summary": "Both orders agree cleanly under RSS 2027 Stage 1 criteria.",
+        "raw_calls": []
+      },
+      {
+        "peer_id": "RSS_Peer_05",
+        "peer_title": "Synthetic Same-Track Policy Peer #5",
+        "peer_track": "learned_policy",
+        "hypothesis_outcome": "EQUIVALENT",
+        "feasibility_outcome": "EQUIVALENT",
+        "hypothesis_swap_consistent": true,
+        "feasibility_swap_consistent": true,
+        "summary": "Both orders agree cleanly under RSS 2027 Stage 1 criteria.",
+        "raw_calls": []
+      },
+      {
+        "peer_id": "RSS_Peer_06",
+        "peer_title": "Synthetic Same-Track Policy Peer #6",
+        "peer_track": "learned_policy",
+        "hypothesis_outcome": "EQUIVALENT",
+        "feasibility_outcome": "EQUIVALENT",
+        "hypothesis_swap_consistent": true,
+        "feasibility_swap_consistent": true,
+        "summary": "Both orders agree cleanly under RSS 2027 Stage 1 criteria.",
+        "raw_calls": []
+      }
+    ],
+    "selected_anchors": [
+      "RSS_Peer_05",
+      "RSS_Peer_06",
+      "RSS_Peer_03"
+    ]
+  },
+  "stress_test_comparison": null,
+  "listwise": {
+    "view": "extractive",
+    "cohort_tier": "small_cohort",
+    "n_papers": 7,
+    "hypothesis": {
+      "axis": "value_of_hypothesis",
+      "permutations": 3,
+      "valid_permutations": 3,
+      "candidate_ranks": [
+        2,
+        1,
+        2
+      ],
+      "mean_rank": 1.6667,
+      "rank_std": 0.4714,
+      "rank_percentile": 0.8889,
+      "top_quartile_rate": 1.0,
+      "mean_kendall_tau": 0.84,
+      "pl_theta_candidate": 0.92,
+      "pl_margin": 1.0733,
+      "pl_margin_ci90": [
+        0.74,
+        1.38
+      ],
+      "borda_order": [
+        "RSS_Peer_05",
+        "synthetic_stage1_demo",
+        "RSS_Peer_06",
+        "RSS_Peer_02",
+        "RSS_Peer_03",
+        "RSS_Peer_04",
+        "RSS_Peer_01"
+      ],
+      "peer_order_by_pl": [
+        "RSS_Peer_05",
+        "RSS_Peer_06",
+        "RSS_Peer_02",
+        "RSS_Peer_03",
+        "RSS_Peer_04",
+        "RSS_Peer_01"
+      ],
+      "per_paper_mean_rank": {
+        "RSS_Peer_05": 1.33,
+        "synthetic_stage1_demo": 1.67,
+        "RSS_Peer_06": 2.67,
+        "RSS_Peer_02": 4.0,
+        "RSS_Peer_03": 5.0,
+        "RSS_Peer_04": 6.0,
+        "RSS_Peer_01": 7.0
+      },
+      "per_paper_theta": {
+        "RSS_Peer_05": 1.18,
+        "synthetic_stage1_demo": 0.92,
+        "RSS_Peer_06": 0.34,
+        "RSS_Peer_02": -0.18,
+        "RSS_Peer_03": -0.52,
+        "RSS_Peer_04": -0.76,
+        "RSS_Peer_01": -0.98
+      }
+    },
+    "feasibility": {
+      "axis": "feasibility_of_conclusion",
+      "permutations": 3,
+      "valid_permutations": 3,
+      "candidate_ranks": [
+        2,
+        2,
+        3
+      ],
+      "mean_rank": 2.3333,
+      "rank_std": 0.4714,
+      "rank_percentile": 0.7778,
+      "top_quartile_rate": 0.6667,
+      "mean_kendall_tau": 0.78,
+      "pl_theta_candidate": 0.58,
+      "pl_margin": 0.6767,
+      "pl_margin_ci90": [
+        0.39,
+        0.94
+      ],
+      "borda_order": [
+        "RSS_Peer_05",
+        "synthetic_stage1_demo",
+        "RSS_Peer_06",
+        "RSS_Peer_03",
+        "RSS_Peer_02",
+        "RSS_Peer_04",
+        "RSS_Peer_01"
+      ],
+      "peer_order_by_pl": [
+        "RSS_Peer_05",
+        "RSS_Peer_06",
+        "RSS_Peer_03",
+        "RSS_Peer_02",
+        "RSS_Peer_04",
+        "RSS_Peer_01"
+      ],
+      "per_paper_mean_rank": {
+        "RSS_Peer_05": 1.67,
+        "synthetic_stage1_demo": 2.33,
+        "RSS_Peer_06": 2.67,
+        "RSS_Peer_03": 4.0,
+        "RSS_Peer_02": 5.0,
+        "RSS_Peer_04": 5.67,
+        "RSS_Peer_01": 6.67
+      },
+      "per_paper_theta": {
+        "RSS_Peer_05": 0.96,
+        "synthetic_stage1_demo": 0.58,
+        "RSS_Peer_06": 0.31,
+        "RSS_Peer_03": -0.14,
+        "RSS_Peer_02": -0.35,
+        "RSS_Peer_04": -0.58,
+        "RSS_Peer_01": -0.78
+      }
+    }
+  },
+  "extension_charter": [
+    {
+      "hypothesis_link": "Decouple contact events from free-space inertial wrench spikes",
+      "scientific_risk": "[stage1_blocking] Inertial wrench transients may trigger false compliance switches",
+      "required_action": "Run unloaded high-acceleration perturbation sweeps and gravity/inertia-compensated gating ablations",
+      "motivation": "Establish false-trigger bounds before multi-seed policy training.",
+      "controlled_variables": [
+        "payload mass",
+        "peak acceleration",
+        "filter cutoff",
+        "sensor latency"
+      ],
+      "measurement": "False-trigger rate (%) and true-contact detection delay (ms)",
+      "positive_interpretation": "False triggers <= 5% with >= 90% true contact detection within 20 ms.",
+      "negative_interpretation": "False triggers > 10% even after inertial compensation falsifies raw wrench gating.",
+      "inconclusive_condition": "95% CIs straddle decision margins across payload variations.",
+      "estimated_days": 14,
+      "fallback_plan": "Evaluate compensation purely in calibrated simulator traces if wrist sensor drifts."
+    },
+    {
+      "hypothesis_link": "Verify compliance advantage beyond velocity-scheduled baselines",
+      "scientific_risk": "[stage2_routine] Replicate across 3 training seeds and matched impedance budgets",
+      "required_action": "Train 3 independent seeds x 200 paired insertion episodes against velocity-scheduled and fixed-compliance baselines",
+      "motivation": "Eliminate single-seed variance and confirm robust closed-loop gain.",
+      "controlled_variables": [
+        "training seeds",
+        "clearance geometry",
+        "control frequency",
+        "action chunking"
+      ],
+      "measurement": "Paired insertion success rate (%) and peak contact force (N) with 95% CIs",
+      "positive_interpretation": "Lower CI bound clears +5 pp success without exceeding force safety cap.",
+      "negative_interpretation": "Upper CI bound falls below +5 pp over velocity-scheduled impedance.",
+      "inconclusive_condition": "Seed variance causes CI to span [-5, +5] pp.",
+      "estimated_days": 21,
+      "fallback_plan": "Focus 3-seed replication on the 2 tightest clearance tasks first."
+    },
+    {
+      "hypothesis_link": "Confirm physical transfer under real sensor noise and loop latency",
+      "scientific_risk": "[stage2_routine] Bounded physical validation on 7-DoF arm",
+      "required_action": "Execute 30 randomized paired physical insertion trials and profile end-to-end sensor-to-command latency",
+      "motivation": "Verify real-world timing feasibility within the remaining Stage 2 window.",
+      "controlled_variables": [
+        "peg clearance",
+        "initial pose offset",
+        "wrist F/T calibration"
+      ],
+      "measurement": "Physical success rate (%) and p95 control loop latency (ms)",
+      "positive_interpretation": "Consistent physical improvement and p95 latency below 15 Hz budget (66.7 ms).",
+      "negative_interpretation": "No real-arm benefit or persistent latency overruns.",
+      "inconclusive_condition": "Hardware downtime prevents >= 20 paired trials.",
+      "estimated_days": 14,
+      "fallback_plan": "Deliver injected-delay hardware-in-the-loop simulation robustness audit."
+    }
+  ],
+  "audit": {
+    "execution_mode": "local_offline",
+    "blinding_passed": true,
+    "extraction_valid": true,
+    "candidate_page_count": 6,
+    "page_budget_warning": null,
+    "cohort_audited": true,
+    "cohort_mean_similarity": 0.2415,
+    "models_used": [
+      "codex:gpt-6.3-astra",
+      "openai:gemini-4-pro"
+    ],
+    "images_delivered_by_model": {
+      "codex:gpt-6.3-astra": true,
+      "openai:gemini-4-pro": true
+    },
+    "warnings": [],
+    "notes": [
+      "Synthetic anonymized example generated via RSS-Stage1-Audit v0.3.0.",
+      "Role evidence: full, 24000/24000 characters.",
+      "Multimodal PDF page images rendered: 6."
+    ]
+  }
+}

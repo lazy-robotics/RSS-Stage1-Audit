@@ -1,0 +1,128 @@
+<div align="center">
+
+# RSS-Stage1-Audit
+
+### 在冲刺 7 周 RSS 2027 Stage 2 之前，先看清你的核心假设与真实同行站位。
+
+**专为 RSS 2027 两阶段审稿新规原生打造的作者自查工具：同赛道 Plackett-Luce 盲排锚定 · 第一性原理正反深度辩论 · 3× 多样本领域主席仲裁 · 49 天三态量化扩展计划。**
+
+[English](README.md) · [简体中文](README_CN.md) · [**Stage 1 官方标尺 (YAML)**](protocols/rss2027_stage1/rubric.yaml) · [**中文仪表盘报告示例 (PDF)**](examples/sample_stage1_review_zh.pdf)
+
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-1d4ed8.svg)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-0d9488.svg)](LICENSE)
+[![RSS 2027 Stage 1](https://img.shields.io/badge/RSS%202027-Stage%201%20%285%2B1%E9%A1%B5%20%C2%B7%201--4%E5%8F%8C%E8%BD%B4%29-007568.svg)](protocols/rss2027_stage1/rubric.yaml)
+[![Tests: 87 Passed](https://img.shields.io/badge/tests-87%20passed-15803d.svg)](tests/)
+[![Agent Skill](https://img.shields.io/badge/Agent%20Skill-Codex%20%C2%B7%20Claude%20%C2%B7%20Gemini%20%C2%B7%20Cursor-7c3aed.svg)](#1-直接通过你的-ai-agent-使用推荐)
+
+</div>
+
+---
+
+![RSS-Stage1-Audit 核心实测亮点一览](figures/hero_summary_zh.png)
+
+> *本项目基于开源项目 **[mikutyan4/P-Accept](https://github.com/mikutyan4/P-Accept)**（MIT 协议）的盲审同行锚定思想与核心统计方法深度改造，专为 **RSS 2027 Stage 1 两阶段审稿新规**原生重构。本工具独立维护、仅供作者自查，与 RSS 及 RSS 基金会无官方关联；严格仅使用官方两个 `[1–4]` 维度（**假设价值 `Value of Hypothesis`** 与 **结论可行性 `Feasibility of Conclusion`**），同等珍视严谨负结果，刻意取消未经校准的 `P(Accept)` 录用概率预测。*
+
+---
+
+## 核心原理：为什么单篇裸打 1–4 分会失真？
+
+直接把 5 页 Stage 1 摘要丢给大模型“打个 1–4 分”，总会陷入两个极端：要么拿终稿 ML 清单抠字眼（嫌缺少字面 `Hypothesis:` 标题、嫌 Stage 1 没跑完多机器人真机），要么标尺一松就全员撞分——纯单篇绝对打分虽然能淘汰明显弱稿（`1/4`），但面对不同梯度的真实机器人论文时，极易全部塌缩到同一个中间分档（`3/4`），丧失区分度。
+
+**RSS-Stage1-Audit 通过“第一性原理深审 + 同赛道盲池标杆锚定”双轮驱动彻底破局：** 先由独立的 **3× 支持方 & 第一性原理质疑方** 精读 100% 完整盲稿，挖出本质理论/物理硬伤；再将本稿混入 **$K=10$ 篇同赛道往年 RSS 录用论文**，在双轴上跑 **Plackett-Luce 多轮盲排（Stage B）** 与 **动态 3 锚点双向 `A/B vs B/A` 对决（Stage C）**；最后把客观同赛道排位（$\Delta_{\text{PL}}$、百分位 $r$、90% CI、锚点胜负）交给 **3× 标杆锚定领域主席（Peer-Anchored Area Chair）** 综合裁决 `[1–4]` 分，并择优输出 **49 天扩展计划**。
+
+![RSS-Stage1-Audit 全流程架构](figures/workflow_overview_zh.png)
+
+- **严格同赛道隔离（`learned_policy`、`hardware_mechanism`、`control_theory`、`sensor_design` 等 7 大赛道）：** 自动去重匿名正文、把异赛道论文移入独立 `adjacent` 池（绝不拿视觉策略去跟光学指尖传感器硬比），再按 TF-IDF 与赛道对齐度精选 `k=10` 同赛道对手（支持 `--refs-dir` 或 `--auto-fetch-rss 2026`）。
+- **100% 完整盲稿送审 + Apache-2.0 多模态看图（`--vision`）：** 单篇评审永远读取完整 5 页盲稿（保留正文内附录、自动净化 PDF 孤立 UTF-16 代理字符、放行 `@10 mm` / `@100 Hz` 等工程符号并做确定性算术核查），开启 `--vision` 后使用无 AGPL 依赖的 `pypdfium2` 渲染前 6 页并按图像字节哈希缓存，让模型真正看到架构图、曲线与硬件实物。
+- **风险硬分层（`stage1_blocking` vs. `stage2_routine`）：** 质疑方专注攻击核心物理/建模假设与 7 周内无解的真死穴，严禁拿“尚未做完 3 个种子/等算力对照/多载体真机”这类常规 Stage 2 收口项去扣 Stage 1 分；所有常规验证直接进入 49 天扩展计划。
+- **双轴 Plackett-Luce 潜强度 + Stage C 动态 3 锚点 + 标杆锚定 AC：** 在两个官方轴上用 Hunter's MM 算法拟合潜强度 $\hat{\theta}$、相对同行优势 $\Delta_{\text{PL}}$、Bootstrap 90% CI、同赛道百分位 $r$ 与 Kendall $\tau$，自动锁定候选稿边界近邻与分层锚点跑双向对决，再送给 3× Area Chair 锚定最终 `[1–4]` 分。
+- **全流程 3× 多样本 & 跨模型异构评审团（`--runs 3`、`--panel-models`）：** CLI 默认启用 Advocate × 3、Skeptic × 3、Area Chair × 3 与 Charter × 3（择优覆盖最多硬伤与常规风险的 49 天方案），支持多模型混审彻底消除单模型风格偏置。
+
+---
+
+## Agent 直接输出的出版级矢量 PDF 仪表盘报告（支持中英文）
+
+每次 `rss-stage1-audit run` 自动输出经 Pydantic v2 严格校验的 `.json` 回执、详细 `.md` 以及多页**矢量 PDF 仪表盘报告**（包含核心分数卡、3× 多样本投票分布条图、双轴 Plackett-Luce 位次带、同赛道配对条图与 7 周甘特图，支持 `replay` 零联网离线切换中/英文）：
+
+![RSS-Stage1-Audit 中文矢量 PDF 仪表盘预览](figures/report_pdf_preview_zh.png)
+
+| RSS 2027 Stage 1 官方维度 | 评分档位 `[1–4]` | RSS-Stage1-Audit 核心核查标准 |
+| :--- | :---: | :--- |
+| **假设价值 `Value of Hypothesis`** *(主轴)* | `1` 兴趣有限 · `2` 可能有意思 · `3` 有趣扎实 · `4` 强烈推荐 | 第一性原理科学价值、与最接近工作的概念增量，以及若被证实（或严谨否证）后在机器人社区广泛复用的范式潜力（如 ACT / Diffusion Policy 级别）。 |
+| **结论可行性 `Feasibility of Conclusion`** *(副轴)* | `1` 较弱 · `2` 有限 · `3` 良好 · `4` 极强 | 数学/物理论证严谨度、现有初步实验信号，以及能否在 **~7 周（`49` 天）** Stage 2 窗口内排除硬伤、得出决定性的支持或否证结论。 |
+
+*查看由 `RSS-Stage1-Audit v0.3.0` 直接生成的匿名合成双语示例报告：**[简体中文 PDF 仪表盘](examples/sample_stage1_review_zh.pdf)**（[MD](examples/sample_stage1_review_zh.md)） · **[English PDF Dashboard](examples/sample_stage1_review_en.pdf)**（[MD](examples/sample_stage1_review_en.md)） · **[严格契约 JSON](examples/sample_stage1_review.json)**。*
+
+---
+
+## 30 秒快速上手
+
+```bash
+git clone https://github.com/lazy-robotics/RSS-Stage1-Audit.git && cd RSS-Stage1-Audit
+python -m venv .venv && .venv/Scripts/activate   # Linux/macOS: source .venv/bin/activate
+python -m pip install -e ".[dev]"
+python -m pytest -q
+```
+
+### 1. 直接通过你的 AI Agent 使用（推荐）
+
+一行命令安装为 Codex / Claude Code / Gemini / Antigravity / Cursor 原生 **Agent Skill**：
+
+```powershell
+# Windows PowerShell
+./scripts/install_skill.ps1
+
+# macOS / Linux
+./scripts/install_skill.sh
+```
+
+| AI 助手 | 直接这样说 |
+| :--- | :--- |
+| **Codex CLI** | *“用 RSS-Stage1-Audit 对 `draft.pdf` 跑一次 3× 同赛道标杆锚定的 RSS 2027 Stage 1 审查。”* |
+| **Claude Code** | *“用 RSS-Stage1-Audit 审计我这篇 Stage 1 摘要，拆出硬伤并规划 7 周扩展计划。”* |
+| **Gemini / Antigravity** | *“用 RSS-Stage1-Audit 对照同赛道 RSS 2026 论文盲排 `draft.pdf`，输出中文 PDF 仪表盘。”* |
+| **Cursor** | *“先用 RSS-Stage1-Audit 本地体检 `draft.pdf` 的页数预算、匿名化与算术自洽性。”* |
+
+### 2. 一行 CLI 常用命令
+
+```powershell
+# 1. 本地零联网体检（提取质量、双盲去标识、赛道归类、5+1 页预算、分数百分比算术核查）
+rss-stage1-audit inspect draft.pdf --json
+
+# 2. 全套 3× 同赛道标杆锚定自查（k=10 同赛道池 + P=3 Plackett-Luce + 3 动态锚点 + PDF 视觉送审）
+rss-stage1-audit run draft.pdf `
+  --refs-dir ./rss2026_peers --k 10 `
+  --listwise-perms 3 --pairwise-anchors 3 `
+  --runs 3 --chair-runs 3 --charter-runs 3 `
+  --vision --model codex:gpt-6.3-astra:max `
+  --workers 4 --cache ./audit_cache --lang zh --out ./reports/stage1
+
+# 3. 可选：多模型异构评审团（消除单模型固有风格偏置）
+rss-stage1-audit run draft.pdf `
+  --refs-dir ./rss2026_peers --k 10 --pairwise-anchors 3 `
+  --panel-models codex:gpt-6.3-astra:max openai:gemini-4-pro `
+  --chair-model codex:gpt-6.3-astra:max --lang zh --out ./reports/panel
+
+# 4. 随时基于已保存 JSON 零联网离线重建中/英文报告
+rss-stage1-audit replay ./reports/stage1.json --lang en --out ./reports/stage1_en
+```
+
+*支持后端：`codex:model[:effort]`、`openai:model`（兼容 OpenAI / Gemini / DeepSeek 端点）与纯本地 `ollama:model`。*
+
+---
+
+## 致谢与上游声明
+
+**RSS-Stage1-Audit** 基于开源项目 **[mikutyan4/P-Accept](https://github.com/mikutyan4/P-Accept)**（MIT 协议，原项目版权归 2026 P-Accept Contributors 所有，上游版本与归属详见 [`NOTICE`](NOTICE)）进行深度改造与面向机器人领域重构。本项目吸收了 `P-Accept` 最核心的方法论基石——**盲评同行标杆对比排序、Hunter's MM Plackett-Luce 潜强度建模、Stage C 动态锚点双向对抗与 Agent Skill 分发模式**，并在此基础上针对 **RSS 2027 Stage 1（5+1 页扩展摘要）** 重新设计了全套数据管线、第一性原理正反辩论与标杆锚定领域主席仲裁、`stage1_blocking` / `stage2_routine` 风险分层及 49 天扩展计划。
+
+## 技术文档、验证脚本与开源协议
+
+| 文档 / 脚本 | 说明 |
+| :--- | :--- |
+| [`protocols/rss2027_stage1/rubric.yaml`](protocols/rss2027_stage1/rubric.yaml) | RSS 2027 Stage 1 官方双轴 `[1–4]` 标尺、`5+1` 页预算与反抠字眼规则 |
+| [`protocols/rss2027_stage1/timeline.yaml`](protocols/rss2027_stage1/timeline.yaml) | RSS 2027 Stage 1 → Stage 2 `49` 天扩展窗口配置 |
+| [`scripts/benchmark_rss_awards.py`](scripts/benchmark_rss_awards.py) | 仿 P-Accept Exp 4 的 RSS 获奖论文 / 普通录用 / 弱稿 ROC-AUC 与 Plackett-Luce 区分度验证脚本 |
+| [`.agents/skills/rss-stage1-audit/SKILL.md`](.agents/skills/rss-stage1-audit/SKILL.md) | 内置 Agent Skill 规范文件 |
+| [`NOTICE`](NOTICE) · [`LICENSE`](LICENSE) | **MIT 开源协议**（100% 商业友好 MIT / BSD / Apache-2.0 依赖；同行盲排思想致谢 [P-Accept](https://github.com/mikutyan4/P-Accept)） |
+
+> **隐私与合规提示：** 仅处理您有权使用的稿件与获准的模型端点。双盲清洗为启发式规则，送审前请先用 `rss-stage1-audit inspect` 人工复核，且绝不在公开仓库中分发受版权保护的第三方论文 PDF。

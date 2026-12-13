@@ -1,0 +1,20 @@
+This project (RSS-Stage1-Audit) incorporates concepts and architectural ideas derived from P-Accept.
+
+Upstream project:
+  https://github.com/mikutyan4/P-Accept
+
+Original copyright:
+  Copyright (c) 2026 P-Accept Contributors
+
+Upstream revision referenced:
+  b6da94313fb6b44e459642562bcbf8fcbf615db4
+
+Original software is distributed under the MIT License.
+See LICENSE for the complete license text.
+
+Disclaimer:
+  RSS-Stage1-Audit is an independently maintained author-side scientific auditing
+  and research-planning toolkit. It has no official affiliation with the Robotics:
+  Science and Systems (RSS) Foundation, does not predict official acceptance
+  decisions, and must not be used to replace human peer review or evaluate
+  confidential in-review submissions on unauthorized services.

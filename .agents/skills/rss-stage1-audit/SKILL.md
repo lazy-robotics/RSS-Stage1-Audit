@@ -1,0 +1,96 @@
+---
+name: rss-stage1-audit
+description: "Audit RSS 2027 Stage 1 robotics Extended Abstracts with RSS-Stage1-Audit: evaluate Value of Hypothesis and 7-week Feasibility of Conclusion, plan prioritized Extension Charters, and run blind same-track RSS 2025/2026 peer comparisons."
+---
+
+# RSS-Stage1-Audit — RSS 2027 Stage 1 Diagnostic Skill
+
+Use this skill when an author asks to audit an RSS 2027 Stage 1 robotics Extended Abstract (PDF or Markdown), stress-test hypothesis value and 7-week (49-day) conclusion feasibility, draft a prioritized Stage 2 Extension Charter, or benchmark a draft against same-track RSS 2025/2026 accepted papers.
+
+## Non-Negotiable Stage 1 Rules
+
+- **Author-side diagnostic only**: RSS-Stage1-Audit is an independent author-side tool unaffiliated with RSS or the RSS Foundation and never replaces human peer review. Only process manuscripts and model endpoints the user is authorized to use.
+- **Official two-axis rubric only**:
+  1. `value_of_hypothesis` (`1–4`, primary): first-principles significance, originality vs. closest prior work, falsifiability, and broad community impact.
+  2. `feasibility_of_conclusion` (`1–4`, secondary): soundness, causal identifiability, preliminary signal, and whether the claim can be clearly supported or decisively falsified within the 49-day (~7-week) Stage 2 extension window.
+- **No uncalibrated `P(Accept)`**: Never invent or report an acceptance probability. Prior full-paper acceptance rates cannot calibrate Stage 1 rebuttal/charter invitations, and peer cohorts exclude rejected submissions.
+- **No legacy axes**: Do **not** score legacy `experiments` or `clarity` axes. Preliminary experiments, condensed related work, and implicit hypothesis headings are expected in Stage 1. Well-posed negative results have equal scientific standing.
+- **Distinguish `stage1_blocking` vs. `stage2_routine`**:
+  - `stage1_blocking`: mathematical, physical, causal, or hardware flaws that prevent reaching a sound conclusion within 7 weeks — these legitimately lower Stage 1 feasibility and take top priority in the Extension Charter.
+  - `stage2_routine`: standard Stage 2 validation controls (extra seeds, ablations, secondary baselines, cross-embodiment transfer) — route these into the Extension Charter **without** penalizing Stage 1 scores.
+- **Page budget**: Stage 1 allows up to 5 content pages + 1 reference page (in-body appendices count toward the 5 content pages; external supplements are ignored).
+
+## CLI Recipes
+
+### 1. Local Preflight (`inspect`)
+
+Always run local extraction, blinding, track classification, page-budget, and fraction/percentage arithmetic checks before calling any model:
+
+```bash
+rss-stage1-audit inspect draft.pdf --json
+```
+
+Verify `extraction_valid`, `blinding_passed`, `page_budget_warning`, and `deterministic_checks`. Review heuristic blinding output before sending any manuscript to a remote provider.
+
+### 2. Fetch Same-Track RSS 2025/2026 Peers (`fetch-rss`)
+
+Pre-download and cache official RSS 2025 or 2026 proceedings papers into a local peer library (or let `run --auto-fetch-rss` handle it on demand):
+
+```bash
+rss-stage1-audit fetch-rss draft.pdf --years 2026 --out rss2026_peers
+# Optional: fetch both 2025 and 2026 cohorts
+rss-stage1-audit fetch-rss draft.pdf --years 2025 2026 --out rss_peers
+```
+
+### 3. Run a Stage 1 Audit (`run` / `audit`)
+
+**Single-paper audit (fast baseline):**
+
+```bash
+rss-stage1-audit run draft.pdf \
+  --model codex:gpt-6.3-astra:high \
+  --lang en \
+  --out reports/draft
+```
+
+**Full 3× Peer-Anchored panel + same-track RSS 2026 cohort + Plackett-Luce ranking + dynamic 3-anchor duels + PDF vision:**
+
+```bash
+rss-stage1-audit run draft.pdf \
+  --model codex:gpt-6.3-astra:max \
+  --runs 3 --chair-runs 3 --charter-runs 3 \
+  --refs-dir rss2026_peers \
+  --k 10 \
+  --listwise-perms 3 \
+  --pairwise-anchors 3 \
+  --vision \
+  --cache .rss_stage1_audit_cache \
+  --lang zh \
+  --out reports/draft_full
+```
+
+Key flags:
+- `--runs 3`, `--chair-runs 3`, `--charter-runs 3`: repeat Advocate, Skeptic, Peer-Anchored Area Chair, and Charter Planner across 3 independent runs (default `3`) to quantify rating stability and select the best-covering 49-day charter.
+- `--panel-models ...`: cross-check verdicts across a heterogeneous multi-model panel instead of relying on one vendor/checkpoint.
+- `--refs-dir rss2026_peers` (or `--auto-fetch-rss 2026`): build a same-track peer cohort automatically (use `--allow-cross-track` only when intentionally widening scope).
+- `--k 10`: select up to 10 closest same-track peers for blind dual-axis Plackett-Luce listwise ranking (Stage B) and dynamic anchor selection (Stage C).
+- `--listwise-perms 3`: run 3 randomized blind listwise permutations per official axis (`value_of_hypothesis` and `feasibility_of_conclusion`) to fit Hunter's MM latent strength ($\hat{\theta}$, $\Delta_{\text{PL}}$, bootstrap 90% CI, normalized peer percentile, Kendall's $\tau$).
+- `--pairwise-anchors 3`: select 3 dynamic boundary + stratified anchors from Stage B for bidirectional `A/B + B/A` duels (`0` compares all selected peers), then pass Stage B + Stage C cohort evidence to Peer-Anchored Area Chair.
+- `--vision`: render up to 6 PDF pages via Apache-2.0 `pypdfium2` so multimodal models inspect figures, diagrams, and tables alongside text (recorded in `audit.images_delivered_by_model`).
+- `--lang zh` / `--lang en`: select Chinese (`zh`, default) or English (`en`) headings and narrative labels for the Markdown and PDF reports.
+- `--constraints "..."`: pass lab/hardware/compute limits into the 49-day Extension Charter planner.
+
+### 4. Offline Replay & Language Switch (`replay`)
+
+Regenerate Markdown and vector PDF reports offline from a saved JSON record without making any LLM calls:
+
+```bash
+rss-stage1-audit replay reports/draft_full.json --lang en --out reports/draft_full_en
+rss-stage1-audit replay reports/draft_full.json --lang zh --out reports/draft_full_zh
+```
+
+## Interpreting Outputs
+
+1. **Audit receipt first**: Check `audit.execution_mode`, `blinding_passed`, `extraction_valid`, `page_budget_warning`, `models_used`, and `images_delivered_by_model`.
+2. **Adjudication & disagreements**: Review Advocate, Skeptic, and Area Chair rationales together with `model_disagreements`; resolve `stage1_blocking` risks before scheduling `stage2_routine` controls in the 7-week Extension Charter.
+3. **Cohort diagnostics**: Treat pairwise advantage ratios, swap-flip rates, and listwise Borda/rank statistics strictly as relative diagnostics within the selected same-track peer cohort — never as `P(Accept)`.

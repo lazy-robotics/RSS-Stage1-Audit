@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rss-stage1-audit"
+version = "0.3.0"
+description = "Evidence-grounded hypothesis auditing, falsifiability analysis, and 7-week Extension Charter planning for RSS 2027 Stage 1 robotics manuscripts."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.7",
+    "pypdf>=5.0",
+    "pypdfium2>=4.30",
+    "pillow>=10.0",
+    "pyyaml>=6.0",
+    "matplotlib>=3.8",
+    "scikit-learn>=1.4",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+rss-stage1-audit = "rss_stage1_audit.cli:main"
+
+[tool.setuptools]
+packages = [
+    "rss_stage1_audit", "rss_stage1_audit.ingestion", "rss_stage1_audit.evidence",
+    "rss_stage1_audit.cohorts", "rss_stage1_audit.providers", "rss_stage1_audit.rss2027_stage1",
+    "rss_stage1_audit.review", "rss_stage1_audit.comparison", "rss_stage1_audit.reporting",
+]
+package-dir = {"" = "src", "rss_stage1_audit.rss2027_stage1" = "protocols/rss2027_stage1"}
+
+[tool.setuptools.package-data]
+"rss_stage1_audit.rss2027_stage1" = ["rubric.yaml", "timeline.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

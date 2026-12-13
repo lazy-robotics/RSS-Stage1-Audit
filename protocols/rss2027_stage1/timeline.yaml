@@ -1,0 +1,24 @@
+protocol_id: rss2027_stage1
+milestones:
+  - id: submitted
+    date: "2026-12-04"
+    label: "Stage 1 Extended Abstract Submission Deadline"
+  - id: rebuttal_invited
+    date: "2027-02-05"
+    label: "Stage 1 Rejection or Rebuttal Invitation"
+  - id: rebuttal_submitted
+    date: "2027-02-12"
+    label: "Stage 1 Rebuttal Deadline"
+  - id: charter_invited
+    date: "2027-02-26"
+    label: "Rejection or Stage 2 Extension Charter Invitation"
+  - id: final_submitted
+    date: "2027-04-16"
+    label: "Stage 2 Full Paper Submission Deadline (~7-week extension window)"
+  - id: final_accepted
+    date: "2027-04-30"
+    label: "Final Acceptance Notification"
+
+extension_window_days: 49
+historical_context:
+  note: "Historical RSS final acceptance rate (~28.4% reported for RSS 2025, 163/594=27.44%) reflects full-paper final acceptance, NOT RSS 2027 Stage 1 rebuttal/charter invitation rates, which are empirically unknown."
