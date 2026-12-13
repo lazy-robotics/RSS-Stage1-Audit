@@ -13,6 +13,7 @@ from matplotlib.font_manager import FontProperties, fontManager
 from matplotlib.patches import Ellipse, Polygon, Rectangle
 from matplotlib.textpath import TextToPath
 
+from ..review.verdict import resolve_stage1_verdict
 from ..schema import AxisVoteSummary, ComparisonSummary, ListwiseSummary, PanelSummary, Stage1Review
 from ._labels import Labels
 
@@ -20,6 +21,13 @@ _INK, _MUTED, _TEAL, _LIGHT = "#102B40", "#465F71", "#007568", "#EDF4F5"
 _CARD_BG = "#F5F9FA"
 _COLORS = (_TEAL, "#C45943", "#4478AA", "#E4AF44", "#B9C8D1")
 _SCORE_COLORS = {4: _TEAL, 3: "#4478AA", 2: "#E4AF44", 1: "#C45943"}
+_VERDICT_STYLES = {
+    "STRONG_PASS": ("#E2F2F0", "#007568"),
+    "PASS": ("#E8F0FE", "#2563EB"),
+    "BORDERLINE": ("#FDF3E7", "#C87018"),
+    "REJECT": ("#FBEAE6", "#C45943"),
+    "UNSCORED": ("#EDF4F5", "#465F71"),
+}
 _W, _H, _LEFT, _WIDTH = 595, 842, 38, 519
 _MEASURE = TextToPath()
 
@@ -414,16 +422,39 @@ class _Book:
         self.paragraph(review.candidate_title, 14, _INK, True)
         self.paragraph(t.disclaimer, 9, _MUTED)
         self.paragraph(f"{t('贡献赛道', 'Contribution track')}  /  {review.contribution_profile.primary_type}", 10, _TEAL)
-        self.space(99)
-        for x, name, axis in zip((_LEFT, 304), t.axes, (review.value_of_hypothesis, review.feasibility_of_conclusion)):
-            self.rect(x, self.y, 253, 85, _LIGHT)
-            self.text(x+13, self.y+12, f"{name}   [1-4]", 11, _INK, True)
+        self.space(102)
+        card_h = 88.0
+        for x, name, axis in zip((_LEFT, 211), t.axes, (review.value_of_hypothesis, review.feasibility_of_conclusion)):
+            self.rect(x, self.y, 165, card_h, _LIGHT)
+            self.rect(x, self.y, 165, 2.5, _TEAL)
+            self.text(x + 11, self.y + 11, f"{name}  [1-4]", 10, _INK, True)
             if axis.score is not None:
-                self.text(x+13, self.y+35, f"{axis.score}/4", 21, _TEAL, True)
-                self.text(x+72, self.y+43, axis.label, 10)
+                self.text(x + 11, self.y + 31, f"{axis.score}/4", 20, _TEAL, True)
+                self.text(x + 11, self.y + 62, self._fit(axis.label, 143, 9.5), 9.5, _MUTED)
             else:
-                self.text(x+13, self.y+41, axis.status, 11, _MUTED)
-        self.y += 97
+                self.text(x + 11, self.y + 38, axis.status, 11, _MUTED)
+        verdict = resolve_stage1_verdict(review)
+        v_bg, v_fg = _VERDICT_STYLES.get(verdict.tier, ("#EDF4F5", _MUTED))
+        vx, vw = 384.0, 173.0
+        self.rect(vx, self.y, vw, card_h, v_bg)
+        self.rect(vx, self.y, vw, 3.0, v_fg)
+        self.text(vx + 11, self.y + 11, t("Stage 1 综合评价", "Stage 1 Verdict"), 10, _INK, True)
+        v_main = verdict.label_zh if t.zh else verdict.label_en
+        v_sub = verdict.label_en if t.zh else ""
+        self.text(vx + 11, self.y + 30, v_main, 17.5, v_fg, True)
+        if v_sub:
+            sub_x = vx + 11 + _width(v_main, self.font, 17.5, True) + 7
+            if sub_x + _width(v_sub, self.font, 8.2, True) <= vx + vw - 10:
+                self.text(sub_x, self.y + 37, v_sub, 8.2, _MUTED, True)
+        summary_text = verdict.summary_zh if t.zh else verdict.summary_en
+        all_lines = self.wrap(summary_text, vw - 22, 7.3, False)
+        if len(all_lines) > 2:
+            shown = [all_lines[0], self._fit(" ".join(all_lines[1:]), vw - 22, 7.3)]
+        else:
+            shown = all_lines
+        for idx_line, line_txt in enumerate(shown):
+            self.text(vx + 11, self.y + 56 + idx_line * 11.2, line_txt, 7.3, _MUTED)
+        self.y += card_h + 12
         if _has_multi_sample_panel(review.panel_summary):
             assert review.panel_summary is not None
             self.panel_votes(review.panel_summary)

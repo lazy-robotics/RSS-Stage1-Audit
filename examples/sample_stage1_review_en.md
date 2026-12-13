@@ -6,6 +6,7 @@
 
 | Measure | Finding |
 | --- | --- |
+| Stage 1 verdict (diagnostic) | **Strong Pass** — Top-tier 4/4 hypothesis with solid 7-week feasibility and strong same-track standing; Stage 2 ready. |
 | Value of Hypothesis [1-4] | 4/4 · Strongly Interesting |
 | Feasibility of Conclusion [1-4] | 4/4 · Very Strong |
 | Contribution track | learned_policy |
@@ -238,6 +239,6 @@ Outcomes are candidate-relative. The candidate is A in A/B and B in B/A. Swap co
 - None
 
 **Notes**
-- Synthetic anonymized example generated via RSS-Stage1-Audit v0.4.1.
+- Synthetic anonymized example generated via RSS-Stage1-Audit v0.5.0.
 - Role evidence: full, 24000/24000 characters.
 - Multimodal PDF page images rendered: 6.

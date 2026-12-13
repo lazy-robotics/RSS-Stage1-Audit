@@ -11,7 +11,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-1d4ed8.svg)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0d9488.svg)](LICENSE)
 [![RSS 2027 Stage 1](https://img.shields.io/badge/RSS%202027-Stage%201%20%285%2B1%E9%A1%B5%20%C2%B7%201--4%E5%8F%8C%E8%BD%B4%29-007568.svg)](protocols/rss2027_stage1/rubric.yaml)
-[![Tests: 97 Passed](https://img.shields.io/badge/tests-97%20passed-15803d.svg)](tests/)
+[![Tests: 100 Passed](https://img.shields.io/badge/tests-100%20passed-15803d.svg)](tests/)
 [![Agent Skill](https://img.shields.io/badge/Agent%20Skill-Codex%20%C2%B7%20Claude%20%C2%B7%20Gemini%20%C2%B7%20Cursor-7c3aed.svg)](#1-直接通过你的-ai-agent-使用推荐)
 
 </div>
@@ -36,7 +36,7 @@
 - **100% 完整盲稿 + 精选 5 关键页全流程看图（`--vision` & `--vision-cohort`）：** 单篇评审阅读完整盲稿并支持 `--vision`（`pypdfium2` 渲染前 6 页）；开启 **`--vision-cohort`** 后，Stage B 盲排与 Stage C 双向对决自动为每篇论文精选 **5 张代表正文页（首页 Teaser + 图表最丰富的 2 页方法 + 主实验前 2 页）** 拼成盲审图——动态遮盖首页标题/作者/单位/邮箱脚注/arXiv 侧边栏及内页页眉与**原始页码**，第 6 格统一为相同匿名标签卡，做到既不丢实验、又完全看不出原本总页数。
 - **风险硬分层（`stage1_blocking` vs. `stage2_routine`）：** 质疑方专注攻击核心物理/建模假设与 7 周内无解的真死穴，严禁拿“尚未做完 3 个种子/等算力对照/多载体真机”这类常规 Stage 2 收口项去扣 Stage 1 分；所有常规验证直接进入 49 天扩展计划。
 - **双轴 Plackett-Luce 潜强度 + Stage C 动态 3 锚点 + 标杆锚定 AC：** 在两个官方轴上用 Hunter's MM 算法拟合潜强度 $\hat{\theta}$、相对同行优势 $\Delta_{\text{PL}}$、Bootstrap 90% CI、同赛道百分位 $r$ 与 Kendall $\tau$，自动锁定候选稿边界近邻与分层锚点跑双向对决，再送给 3× Area Chair 锚定最终 `[1–4]` 分。
-- **全流程 3× 多样本 & 跨模型异构评审团（`--runs 3`、`--panel-models`）：** CLI 默认启用 Advocate × 3、Skeptic × 3、Area Chair × 3 与 Charter × 3（择优覆盖最多硬伤与常规风险的 49 天方案），支持多模型混审彻底消除单模型风格偏置。
+- **全流程 3× 多样本混审 + 四档明确综合评价（`强通过 / 通过 / 边缘 / 拒稿`）：** CLI 默认启用 Advocate × 3、Skeptic × 3、Area Chair × 3 与 Charter × 3，支持多模型混审消偏，并基于官方双轴评分、同赛道 Plackett-Luce 站位与阻断性硬伤确定性输出透明可审计的 **Stage 1 四档综合评价（Strong Pass / Pass / Borderline / Reject）**——一目了然且绝不编造伪校准录用概率。
 
 ---
 
@@ -51,7 +51,7 @@
 | **假设价值 `Value of Hypothesis`** *(主轴)* | `1` 兴趣有限 · `2` 可能有意思 · `3` 有趣扎实 · `4` 强烈推荐 | 第一性原理科学价值、与最接近工作的概念增量，以及若被证实（或严谨否证）后在机器人社区广泛复用的范式潜力（如 ACT / Diffusion Policy 级别）。 |
 | **结论可行性 `Feasibility of Conclusion`** *(副轴)* | `1` 较弱 · `2` 有限 · `3` 良好 · `4` 极强 | 数学/物理论证严谨度、现有初步实验信号，以及能否在 **~7 周（`49` 天）** Stage 2 窗口内排除硬伤、得出决定性的支持或否证结论。 |
 
-*查看由 `RSS-Stage1-Audit v0.4.1` 直接生成的匿名合成双语示例报告：**[简体中文 PDF 仪表盘](examples/sample_stage1_review_zh.pdf)**（[MD](examples/sample_stage1_review_zh.md)） · **[English PDF Dashboard](examples/sample_stage1_review_en.pdf)**（[MD](examples/sample_stage1_review_en.md)） · **[严格契约 JSON](examples/sample_stage1_review.json)**。*
+*查看由 `RSS-Stage1-Audit v0.5.0` 直接生成的匿名合成双语示例报告：**[简体中文 PDF 仪表盘](examples/sample_stage1_review_zh.pdf)**（[MD](examples/sample_stage1_review_zh.md)） · **[English PDF Dashboard](examples/sample_stage1_review_en.pdf)**（[MD](examples/sample_stage1_review_en.md)） · **[严格契约 JSON](examples/sample_stage1_review.json)**。*
 
 ---
 

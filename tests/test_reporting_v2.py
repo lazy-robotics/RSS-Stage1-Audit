@@ -8,6 +8,7 @@ from pypdf import PdfReader
 from rss_stage1_audit.protocol import ExecutionMode
 from rss_stage1_audit.reporting.markdown import render_markdown
 from rss_stage1_audit.reporting.pdf import render_pdf
+from rss_stage1_audit.review.verdict import compute_stage1_verdict, resolve_stage1_verdict
 from rss_stage1_audit.schema import (
     AxisComparisonStats,
     AxisReview,
@@ -562,3 +563,85 @@ def test_listwise_without_pl_fields_omits_theta_column_and_anchors(tmp_path: Pat
         assert banned not in pdf_text
     assert "Δ_PL" not in pdf_text
     assert "Stage C 锚点数" not in pdf_text and "Stage C anchors" not in pdf_text
+
+
+def test_deterministic_stage1_verdict_tiers_with_and_without_cohort() -> None:
+    base = _build_v2_review()
+    assert base.listwise is not None
+
+    # 1. STRONG_PASS: 4/4 hyp + 3/4 feas + upper-tier dual-axis peer standing.
+    lw_strong = base.listwise.model_copy(
+        update={
+            "hypothesis": base.listwise.hypothesis.model_copy(
+                update={"rank_percentile": 0.9, "pl_margin": 4.2, "pl_margin_ci90": (2.1, 6.3)}
+            ),
+            "feasibility": base.listwise.feasibility.model_copy(
+                update={"rank_percentile": 0.8, "pl_margin": 2.5, "pl_margin_ci90": (1.0, 4.0)}
+            ),
+        }
+    )
+    v_strong = compute_stage1_verdict(
+        _axis("value_of_hypothesis", 4, "Strong."),
+        _axis("feasibility_of_conclusion", 3, "Good."),
+        listwise=lw_strong,
+    )
+    assert v_strong.tier == "STRONG_PASS" and v_strong.label_zh == "强通过" and v_strong.label_en == "Strong Pass"
+
+    # 2. PASS: 4/4 hyp + 3/4 feas, but weak Feasibility cohort standing caps Strong Pass -> Pass.
+    lw_feas_weak = lw_strong.model_copy(
+        update={
+            "feasibility": base.listwise.feasibility.model_copy(
+                update={"rank_percentile": 0.3, "pl_margin": -2.4, "pl_margin_ci90": (-3.4, -1.5)}
+            )
+        }
+    )
+    v_pass = compute_stage1_verdict(
+        _axis("value_of_hypothesis", 4, "Strong."),
+        _axis("feasibility_of_conclusion", 3, "Good."),
+        listwise=lw_feas_weak,
+    )
+    assert v_pass.tier == "PASS" and v_pass.label_zh == "通过" and v_pass.label_en == "Pass"
+
+    # 3. BORDERLINE: mid-pack 3/3 without top-tier cohort override.
+    lw_mid = base.listwise.model_copy(
+        update={
+            "hypothesis": base.listwise.hypothesis.model_copy(update={"rank_percentile": 0.55, "pl_margin": 0.2}),
+            "feasibility": base.listwise.feasibility.model_copy(update={"rank_percentile": 0.50, "pl_margin": -0.1}),
+        }
+    )
+    v_border = compute_stage1_verdict(
+        _axis("value_of_hypothesis", 3, "Solid."),
+        _axis("feasibility_of_conclusion", 3, "Good."),
+        listwise=lw_mid,
+    )
+    assert v_border.tier == "BORDERLINE" and v_border.label_zh == "边缘" and v_border.label_en == "Borderline"
+
+    # 4. REJECT: 1 on either axis or <=2 on both.
+    v_reject = compute_stage1_verdict(
+        _axis("value_of_hypothesis", 1, "Weak."),
+        _axis("feasibility_of_conclusion", 2, "Limited."),
+    )
+    assert v_reject.tier == "REJECT" and v_reject.label_zh == "拒稿" and v_reject.label_en == "Reject"
+
+    # 5. UNSCORED when an axis is invalid.
+    invalid_axis = AxisReview.model_validate(
+        {"status": "INVALID", "score": None, "justification": "Parse failed."},
+        context={"axis": "value_of_hypothesis"},
+    )
+    v_unscored = compute_stage1_verdict(invalid_axis, _axis("feasibility_of_conclusion", 3, "Good."))
+    assert v_unscored.tier == "UNSCORED" and v_unscored.label_zh == "未定档"
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_stage1_verdict_renders_in_markdown_and_pdf_for_legacy_json(tmp_path: Path, lang: str) -> None:
+    review = _build_v2_review().model_copy(update={"stage1_verdict": None})
+    verdict = resolve_stage1_verdict(review)
+    assert verdict.tier == "PASS"
+
+    md = render_markdown(review, lang=lang)
+    pdf_path = render_pdf(review, tmp_path / f"verdict_{lang}.pdf", lang=lang)
+    _, pdf_text = _extract_pdf_text(pdf_path)
+    for content in (md, pdf_text):
+        for banned in BANNED_STRINGS:
+            assert banned not in content
+        assert (verdict.label_zh if lang == "zh" else verdict.label_en) in content

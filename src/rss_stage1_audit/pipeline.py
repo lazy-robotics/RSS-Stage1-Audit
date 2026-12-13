@@ -24,6 +24,7 @@ from .review.roles import (
     run_advocate_review, run_area_chair_review, run_charter_planner, run_skeptic_review,
     select_best_charter, synthesize_panel_reviews,
 )
+from .review.verdict import compute_stage1_verdict
 from .schema import HypothesisCard, ListwiseSummary, ProtocolAudit, RoleReview, Stage1Review, View
 
 
@@ -345,9 +346,14 @@ def run_stage1_audit(
         warnings=warnings, notes=notes,
     )
     role_reviews: list[RoleReview] = [*advocates, *skeptics, *chairs]
+    verdict = compute_stage1_verdict(
+        value, feasibility, listwise=listwise_summary,
+        comparison=comparisons.get(views[0]), scientific_risks=risks,
+    )
     return Stage1Review(
         candidate_id=doc.doc_id, candidate_title=doc.title, contribution_profile=profile,
-        hypothesis_card=card, value_of_hypothesis=value, feasibility_of_conclusion=feasibility,
+        hypothesis_card=card, stage1_verdict=verdict,
+        value_of_hypothesis=value, feasibility_of_conclusion=feasibility,
         role_reviews=role_reviews, panel_summary=panel_summary, model_disagreements=differences,
         scientific_risks=risks, deterministic_checks=checks, extension_charter=charter, audit=audit,
         comparison=comparisons.get("extractive"), stress_test_comparison=comparisons.get("full"),

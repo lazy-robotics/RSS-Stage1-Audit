@@ -41,6 +41,21 @@
     "impact_scope": "broad_robotics_community",
     "adoption_potential_summary": "Drop-in control wrapper compatible with any visuomotor policy outputting end-effector targets."
   },
+  "stage1_verdict": {
+    "tier": "STRONG_PASS",
+    "label_en": "Strong Pass",
+    "label_zh": "强通过",
+    "summary_en": "Top-tier 4/4 hypothesis with solid 7-week feasibility and strong same-track standing; Stage 2 ready.",
+    "summary_zh": "主轴 4/4 且同赛道盲排领先、7 周可行性稳健，具备稳进 Stage 2 的第一梯队实力。",
+    "basis": [
+      "Value of Hypothesis: 4/4 (Strongly Interesting)",
+      "Feasibility of Conclusion: 4/4 (Very Strong)",
+      "Stage B Hypothesis: 88.9% (Δ_PL +1.07)",
+      "Stage B Feasibility: 77.8% (Δ_PL +0.68)",
+      "Stage C Anchors: Hyp 4W/0L/2T",
+      "Stage 1 blocking risks: 1 (1 high)"
+    ]
+  },
   "role_reviews": [
     {
       "value_of_hypothesis": {
@@ -542,7 +557,7 @@
     },
     "warnings": [],
     "notes": [
-      "Synthetic anonymized example generated via RSS-Stage1-Audit v0.4.1.",
+      "Synthetic anonymized example generated via RSS-Stage1-Audit v0.5.0.",
       "Role evidence: full, 24000/24000 characters.",
       "Multimodal PDF page images rendered: 6."
     ]

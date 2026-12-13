@@ -71,11 +71,11 @@ def build_hero_summary(zh: bool) -> Path:
     ax.axis("off")
 
     # Top header bar
-    ax.text(0.024, 0.915, t("RSS-Stage1-Audit v0.4：RSS 2027 Stage 1 核心特性一览",
-                            "RSS-Stage1-Audit v0.4: RSS 2027 Stage 1 At-a-Glance"),
+    ax.text(0.024, 0.915, t("RSS-Stage1-Audit v0.5：RSS 2027 Stage 1 核心特性一览",
+                            "RSS-Stage1-Audit v0.5: RSS 2027 Stage 1 At-a-Glance"),
             fontsize=18, fontweight="bold", color=INK, family=font, va="center")
-    ax.text(0.976, 0.915, t("5 页对称盲排 · 全流程看图 · 3× 多样本委员会 · 零未校准 P(Accept)",
-                            "5p Symmetric Blind Ranking  ·  Cohort Vision  ·  3x Panel  ·  No P(Accept)"),
+    ax.text(0.976, 0.915, t("强通过/通过/边缘/拒稿四档评价 · 5 关键页盲排看图 · 3× 混审委员会",
+                            "4-Tier Stage 1 Verdict  ·  5-Key-Page Cohort Vision  ·  3x Panel"),
             fontsize=10.5, color=MUTED, family=font, ha="right", va="center")
 
     # Three cards
@@ -209,8 +209,8 @@ def build_hero_summary(zh: bool) -> Path:
                 family=font, va="center", zorder=4)
 
     ax.text(x2 + 0.018, y2 + 0.045,
-            t("97 项离线单元测试全通过 · 纯 MIT/BSD/Apache-2.0 依赖",
-              "97 offline tests passing  ·  100% MIT / BSD / Apache-2.0 stack"),
+            t("100 项离线单元测试全通过 · 纯 MIT/BSD/Apache-2.0 依赖",
+              "100 offline tests passing  ·  100% MIT / BSD / Apache-2.0 stack"),
             fontsize=8.3, color=MUTED, family=font, va="center", zorder=4)
 
     out = FIG_DIR / ("hero_summary_zh.png" if zh else "hero_summary.png")

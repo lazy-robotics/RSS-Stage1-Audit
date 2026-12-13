@@ -16,6 +16,7 @@ EvidenceCategory = Literal[
     "problem", "hypothesis", "mechanism", "delta", "preliminary_evidence", "limitations_and_plan"
 ]
 CohortTier = Literal["full_cohort", "small_cohort", "pairwise_only", "audit_only"]
+Stage1VerdictTier = Literal["STRONG_PASS", "PASS", "BORDERLINE", "REJECT", "UNSCORED"]
 Count = Annotated[int, Field(ge=0)]
 Ratio = Annotated[float, Field(ge=0, le=1)]
 
@@ -253,6 +254,15 @@ class ProtocolAudit(_StrictModel):
     notes: list[str]
 
 
+class Stage1Verdict(_StrictModel):
+    tier: Stage1VerdictTier
+    label_en: str
+    label_zh: str
+    summary_en: str
+    summary_zh: str
+    basis: list[str] = Field(default_factory=list)
+
+
 class Stage1Review(_ReviewAxes):
     schema_version: Literal["1.0.0"] = "1.0.0"
     protocol_id: Literal["rss2027_stage1"] = "rss2027_stage1"
@@ -260,6 +270,7 @@ class Stage1Review(_ReviewAxes):
     candidate_title: str
     contribution_profile: ContributionProfile
     hypothesis_card: HypothesisCard
+    stage1_verdict: Stage1Verdict | None = None
     role_reviews: list[RoleReview]
     panel_summary: PanelSummary | None = None
     model_disagreements: list[str]

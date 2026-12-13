@@ -2,6 +2,7 @@
 
 from html import escape
 
+from ..review.verdict import resolve_stage1_verdict
 from ..schema import AxisReview, AxisVoteSummary, PairwiseAxisOutcome, PanelSummary, Stage1Review
 from ._labels import Labels, score
 
@@ -80,8 +81,15 @@ def render_markdown(review: Stage1Review, lang: str = "zh") -> str:
 
     comparisons = [s for s in (review.comparison, review.stress_test_comparison) if s]
     axes = (review.value_of_hypothesis, review.feasibility_of_conclusion)
+    verdict = resolve_stage1_verdict(review)
+    verdict_badge = (
+        f"**{verdict.label_zh}（{verdict.label_en}）** — {verdict.summary_zh}"
+        if t.zh
+        else f"**{verdict.label_en}** — {verdict.summary_en}"
+    )
     section(t("结论摘要", "Executive summary"))
     table(t("指标", "Measure"), t("诊断结果", "Finding"))
+    row(t("Stage 1 综合评价（作者诊断）", "Stage 1 verdict (diagnostic)"), verdict_badge)
     for name, axis in zip(t.axes, axes):
         row(f"{name} [1-4]", score(axis))
     row(t("贡献赛道", "Contribution track"), review.contribution_profile.primary_type)

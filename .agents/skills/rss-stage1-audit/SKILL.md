@@ -94,6 +94,6 @@ rss-stage1-audit replay reports/draft_full.json --lang zh --out reports/draft_fu
 
 ## Interpreting Outputs
 
-1. **Audit receipt first**: Check `audit.execution_mode`, `blinding_passed`, `extraction_valid`, `page_budget_warning`, `models_used`, and `images_delivered_by_model`.
+1. **Stage 1 Verdict & audit receipt first**: Check `stage1_verdict` (`Strong Pass / Pass / Borderline / Reject` — deterministic readiness tier derived from the two official axes, peer standing, and blocking risks; never an uncalibrated `P(Accept)`) together with `audit.execution_mode`, `blinding_passed`, `extraction_valid`, `page_budget_warning`, `models_used`, and `images_delivered_by_model`.
 2. **Adjudication & disagreements**: Review Advocate, Skeptic, and Area Chair rationales together with `model_disagreements`; resolve `stage1_blocking` risks before scheduling `stage2_routine` controls in the 7-week Extension Charter.
 3. **Cohort diagnostics**: Treat pairwise advantage ratios, swap-flip rates, and listwise Borda/rank statistics strictly as relative diagnostics within the selected same-track peer cohort — never as `P(Accept)`.

@@ -6,6 +6,7 @@
 
 | 指标 | 诊断结果 |
 | --- | --- |
+| Stage 1 综合评价（作者诊断） | **强通过（Strong Pass）** — 主轴 4/4 且同赛道盲排领先、7 周可行性稳健，具备稳进 Stage 2 的第一梯队实力。 |
 | 假设价值 [1-4] | 4/4 · Strongly Interesting |
 | 结论可行性 [1-4] | 4/4 · Very Strong |
 | 贡献赛道 | learned_policy |
@@ -238,6 +239,6 @@ view = `extractive` (摘录证据) · 对照分层: `small_cohort` · n_papers =
 - 无
 
 **备注**
-- Synthetic anonymized example generated via RSS-Stage1-Audit v0.4.1.
+- Synthetic anonymized example generated via RSS-Stage1-Audit v0.5.0.
 - Role evidence: full, 24000/24000 characters.
 - Multimodal PDF page images rendered: 6.
