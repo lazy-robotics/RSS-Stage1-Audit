@@ -3,24 +3,37 @@
 import os
 
 from .base import BaseProvider, ImagePaths, ProviderResponse, parse_json_object
+from .claude_cli import ClaudeCLIProvider
 from .codex_cli import CodexCLIProvider
+from .gemini_cli import GeminiCLIProvider
 from .openai_compat import OpenAICompatProvider
 
 __all__ = [
-    "BaseProvider", "ImagePaths", "ProviderResponse", "parse_json_object", "CodexCLIProvider",
+    "BaseProvider", "ImagePaths", "ProviderResponse", "parse_json_object",
+    "ClaudeCLIProvider", "CodexCLIProvider", "GeminiCLIProvider",
     "OpenAICompatProvider", "create_provider",
 ]
 
 
 def create_provider(spec: str) -> BaseProvider:
-    kind, _, model = spec.partition(":")
-    if not model.strip():
+    cleaned = spec.strip()
+    if cleaned == "claude":
+        return ClaudeCLIProvider()
+    if cleaned == "gemini":
+        return GeminiCLIProvider()
+    kind, sep, model = cleaned.partition(":")
+    if not sep or not model.strip():
         raise ValueError("Expected provider:model")
+    model = model.strip()
     if kind == "codex":
         name, _, effort = model.partition(":")
         if not name or ":" in effort:
             raise ValueError("Expected codex:model[:effort]")
         return CodexCLIProvider(name, reasoning_effort=effort or None)
+    if kind == "claude":
+        return ClaudeCLIProvider(model)
+    if kind == "gemini":
+        return GeminiCLIProvider(model)
     if kind == "openai":
         return OpenAICompatProvider(model)
     if kind == "ollama":

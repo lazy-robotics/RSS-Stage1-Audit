@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import matplotlib as mpl
 from matplotlib.figure import Figure
@@ -64,154 +65,177 @@ def _card(ax, x, y, w, h):
 def build_hero_summary(zh: bool) -> Path:
     font = _font(zh)
     t = (lambda a, b: a) if zh else (lambda a, b: b)
-    fig = Figure(figsize=(15.2, 4.9), dpi=220, facecolor=BG)
+    bench = json.loads((ROOT / "benchmarks" / "rss2026_public_benchmark.json").read_text(encoding="utf-8"))
+    per_tier = bench["summary"]["per_tier"]
+    papers = {p["id"]: p for p in bench["papers"]}
+
+    fig = Figure(figsize=(15.4, 5.1), dpi=220, facecolor=BG)
     ax = fig.add_axes([0, 0, 1, 1], facecolor=BG)
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1)
     ax.axis("off")
 
     # Top header bar
-    ax.text(0.024, 0.915, t("RSS-Stage1-Audit v0.5：RSS 2027 Stage 1 核心特性一览",
-                            "RSS-Stage1-Audit v0.5: RSS 2027 Stage 1 At-a-Glance"),
-            fontsize=18, fontweight="bold", color=INK, family=font, va="center")
-    ax.text(0.976, 0.915, t("强通过/通过/边缘/拒稿四档评价 · 5 关键页盲排看图 · 3× 混审委员会",
-                            "4-Tier Stage 1 Verdict  ·  5-Key-Page Cohort Vision  ·  3x Panel"),
-            fontsize=10.5, color=MUTED, family=font, ha="right", va="center")
+    ax.text(0.024, 0.92, t("RSS-Stage1-Audit v0.6：RSS 2026 公开实测基准与核心架构",
+                           "RSS-Stage1-Audit v0.6: Public RSS 2026 Benchmark & Core Stack"),
+            fontsize=17.2, fontweight="bold", color=INK, family=font, va="center")
+    ax.text(0.976, 0.92, t("100% 公开可复现 · 4 档 Verdict · arXiv 官方回退 · 5 大模型后端",
+                           "100% Public Benchmark  ·  4-Tier Verdict  ·  Auto arXiv Fallback  ·  5 Backends"),
+            fontsize=10.0, color=MUTED, family=font, ha="right", va="center")
 
     # Three cards
-    cards = [(0.024, 0.06, 0.305, 0.78), (0.348, 0.06, 0.305, 0.78), (0.672, 0.06, 0.304, 0.78)]
+    cards = [(0.024, 0.055, 0.305, 0.795), (0.348, 0.055, 0.305, 0.795), (0.672, 0.055, 0.304, 0.795)]
     for cx, cy, cw, ch in cards:
         _card(ax, cx, cy, cw, ch)
 
-    # ---------------- CARD 1: Why Single-Paper Absolute Scoring Collapses (Illustrative) ----------------
+    # ---------------- CARD 1: Real 3x3x3 Public RSS 2026 Tier Separation ----------------
     x0, y0, w0, h0 = cards[0]
-    ax.text(x0 + 0.018, y0 + h0 - 0.065, t("1. 单篇裸打 1–4 分易塌缩", "1. Naive Isolated Scoring"),
-            fontsize=11.8, fontweight="bold", color=INK, family=font, va="center", zorder=4)
-    _pill(ax, x0 + w0 - 0.105, y0 + h0 - 0.095, 0.088, 0.058,
-          t("区分度塌缩", "Low Spread"), CORAL_SOFT, CORAL, font, 8.8)
-    ax.text(x0 + 0.018, y0 + h0 - 0.135,
-            t("示意：脱离同行参照系时，不同梯度论文易扎堆中间分 3/4",
-              "Illustrative: isolated rubric scoring clusters valid papers at 3/4"),
-            fontsize=8.5, color=MUTED, family=font, va="center", zorder=4)
+    ax.text(x0 + 0.018, y0 + h0 - 0.062, t("1. RSS 2026 公开三档实测", "1. Public RSS'26 Tiers"),
+            fontsize=11.4, fontweight="bold", color=INK, family=font, va="center", zorder=4)
+    _pill(ax, x0 + w0 - 0.106, y0 + h0 - 0.092, 0.089, 0.056,
+          "AUC = 1.000", TEAL_SOFT, TEAL, font, 8.5)
+    ax.text(x0 + 0.018, y0 + h0 - 0.130,
+            t("3 Award vs 3 Regular vs 3 Weak（同赛道配平 k=10，未挑拣）",
+              "3 Award vs 3 Regular vs 3 Weak (track-matched k=10, uncherry-picked)"),
+            fontsize=8.0, color=MUTED, family=font, va="center", zorder=4)
 
-    items1 = [
-        (t("弱对照", "Weak\nDraft"), 1, SLATE),
-        (t("增量法", "Incr.\nWork"), 3, "#8AB4E8"),
-        (t("细分件", "Niche\nTool"), 3, "#8AB4E8"),
-        (t("样例 B", "Demo\nB"), 3, "#8AB4E8"),
-        (t("样例 A", "Demo\nA"), 3, "#8AB4E8"),
-        (t("强范式", "Broad\nIdea"), 3, "#8AB4E8"),
+    tiers_data = [
+        (t("RSS'26 获奖\n(n=3)", "RSS'26 Award\n(n=3)"),
+         per_tier["award"]["mean_hypothesis_pl_margin"],
+         t("72.2% · 2强过/1边缘", "72.2% · 2 SP / 1 BL"), TEAL),
+        (t("RSS'26 普通\n(n=3)", "RSS'26 Regular\n(n=3)"),
+         per_tier["regular"]["mean_hypothesis_pl_margin"],
+         t("66.7% · 1强/1过/1边", "66.7% · 1 SP/1 P/1 BL"), BLUE),
+        (t("弱稿对照\n(n=3)", "Weak Controls\n(n=3)"),
+         per_tier["weak"]["mean_hypothesis_pl_margin"],
+         t("0.0% · 3/3 拒稿", "0.0% · 3/3 Reject"), CORAL),
     ]
-    base_y = y0 + 0.21
-    max_bh = 0.37
-    bar_w = 0.032
-    xs = [x0 + 0.026 + i * 0.0445 for i in range(6)]
-    line_y = base_y + (3 / 4) * max_bh
-    ax.plot([x0 + 0.018, x0 + w0 - 0.018], [line_y, line_y], ls="--", lw=1.0, color=CORAL,
-            alpha=0.65, transform=ax.transAxes, zorder=3)
-    for (lbl, val, col), bx in zip(items1, xs):
-        bh = (val / 4) * max_bh
+    zero_x0 = x0 + 0.188
+    pos_scale0 = 0.0135
+    neg_scale0 = 0.0085
+    row_ys = [y0 + 0.455, y0 + 0.305, y0 + 0.155]
+    ax.plot([zero_x0, zero_x0], [y0 + 0.13, y0 + 0.56], ls=":", lw=1.1, color=SLATE,
+            transform=ax.transAxes, zorder=3)
+    ax.text(zero_x0, y0 + 0.575, "ΔPL = 0", ha="center", va="bottom",
+            fontsize=7.6, color=MUTED, family=font, zorder=4)
+    for (lbl, val, sub, col), ry in zip(tiers_data, row_ys):
+        ax.text(x0 + 0.016, ry + 0.038, lbl, fontsize=8.3, fontweight="bold", color=INK,
+                family=font, va="center", zorder=4)
+        bw = abs(val) * (pos_scale0 if val >= 0 else neg_scale0)
+        bx = zero_x0 if val >= 0 else zero_x0 - bw
         ax.add_patch(FancyBboxPatch(
-            (bx, base_y), bar_w, bh, boxstyle="round,pad=0.002,rounding_size=0.008",
-            facecolor=col, edgecolor=INK if val == 3 else MUTED, linewidth=0.7,
-            transform=ax.transAxes, zorder=4,
+            (bx, ry + 0.018), max(bw, 0.010), 0.046, boxstyle="round,pad=0.001,rounding_size=0.009",
+            facecolor=col, edgecolor="none", alpha=0.92, transform=ax.transAxes, zorder=4,
         ))
-        ax.text(bx + bar_w / 2, base_y + bh + 0.025, f"{val}/4", ha="center", va="bottom",
-                fontsize=8.8, fontweight="bold", color=INK if val == 3 else MUTED, family=font, zorder=5)
-        ax.text(bx + bar_w / 2, base_y - 0.028, lbl, ha="center", va="top",
-                fontsize=7.8, color=INK, family=font, zorder=5)
+        if val >= 0:
+            ax.text(bx + bw + 0.007, ry + 0.041, f"{val:+.2f}", fontsize=8.5, fontweight="bold",
+                    color=col, family=font, va="center", zorder=5)
+            ax.text(zero_x0 + 0.005, ry - 0.006, sub, fontsize=7.2, color=MUTED,
+                    family=font, va="center", zorder=5)
+        else:
+            ax.text(zero_x0 + 0.007, ry + 0.041, f"{val:+.2f}", fontsize=8.5, fontweight="bold",
+                    color=col, family=font, va="center", zorder=5)
+            ax.text(zero_x0 + 0.007, ry - 0.006, sub, fontsize=7.2, color=CORAL,
+                    family=font, va="center", zorder=5)
+
     ax.text(x0 + 0.018, y0 + 0.045,
-            t("单篇绝对分只能剔除明显弱稿，难辨真实同行相对站位",
-              "Isolated scores filter weak drafts (1/4) but blur real peer standing"),
-            fontsize=8.2, color=MUTED, family=font, va="center", zorder=4)
+            t("真录用 vs 弱稿 ROC-AUC = 1.000 · 弱稿翻盘率 0.000（零误放）",
+              "Real RSS vs. Weak ROC-AUC = 1.000 · Weak swap-flip = 0.000"),
+            fontsize=8.0, color=MUTED, family=font, va="center", zorder=4)
 
-    # ---------------- CARD 2: Peer-Anchored Plackett-Luce (Synthetic Example Metrics) ----------------
+    # ---------------- CARD 2: Breaking Discrete [1-4] Ties via Continuous ΔPL ----------------
     x1, y1, w1, h1 = cards[1]
-    ax.text(x1 + 0.018, y1 + h1 - 0.065, t("2. 同赛道盲排量化相对优势", "2. Peer-Anchored Ranking"),
-            fontsize=11.8, fontweight="bold", color=INK, family=font, va="center", zorder=4)
-    _pill(ax, x1 + w1 - 0.108, y1 + h1 - 0.095, 0.091, 0.058,
-          "τ = 0.78–0.84", TEAL_SOFT, TEAL, font, 8.6)
-    ax.text(x1 + 0.018, y1 + h1 - 0.135,
-            t("合成示例（examples/）：双轴 Plackett-Luce 潜强度与百分位",
-              "Synthetic demo (examples/): dual-axis Plackett-Luce θ & peer pct"),
-            fontsize=8.5, color=MUTED, family=font, va="center", zorder=4)
+    ax.text(x1 + 0.018, y1 + h1 - 0.062, t("2. 打破 [1–4] 撞分排序", "2. Breaking [1–4] Ties"),
+            fontsize=11.4, fontweight="bold", color=INK, family=font, va="center", zorder=4)
+    _pill(ax, x1 + w1 - 0.108, y1 + h1 - 0.092, 0.091, 0.056,
+          "Mean τ = 0.80", BLUE_SOFT, BLUE, font, 8.3)
+    ax.text(x1 + 0.018, y1 + h1 - 0.130,
+            t("4 篇 RSS'26 论文离散同为 4/4，Plackett-Luce 拉出 7.6 单位梯度",
+              "4 real RSS'26 papers tie at 4/4; Plackett-Luce spans 7.6 log-units"),
+            fontsize=8.0, color=MUTED, family=font, va="center", zorder=4)
 
-    # Numbers match examples/sample_stage1_review.json strictly (100% synthetic!)
-    groups = [
-        (t("假设价值（Δ_PL & 同赛道百分位）", "Value of Hypothesis (Δ_PL & Peer Pct)"),
-         y1 + 0.44,
-         [(t("合成示例稿", "Demo"), 1.07, "88.9% (#1.7/7)", TEAL),
-          (t("中位对照稿", "Peer"), -0.18, "50.0% (#4.0/7)", BLUE)]),
-        (t("7 周结论可行性（Δ_PL & 同赛道百分位）", "7-Week Feasibility (Δ_PL & Peer Pct)"),
-         y1 + 0.18,
-         [(t("合成示例稿", "Demo"), 0.68, "77.8% (#2.3/7)", TEAL),
-          (t("中位对照稿", "Peer"), -0.35, "44.4% (#5.0/7)", CORAL)]),
+    paper_rows = [
+        ("NeuralActuator*", papers["rss26_award_neuralactuator"]["hypothesis_score"],
+         papers["rss26_award_neuralactuator"]["hypothesis_pl_margin"], TEAL, "SP"),
+        ("CAP (p141)", papers["rss26_reg_p141_cap"]["hypothesis_score"],
+         papers["rss26_reg_p141_cap"]["hypothesis_pl_margin"], TEAL, "SP"),
+        ("FlashSAC*", papers["rss26_award_flashsac"]["hypothesis_score"],
+         papers["rss26_award_flashsac"]["hypothesis_pl_margin"], TEAL, "SP"),
+        ("SimToolReal", papers["rss26_reg_p151_simtoolreal"]["hypothesis_score"],
+         papers["rss26_reg_p151_simtoolreal"]["hypothesis_pl_margin"], BLUE, "P"),
+        ("CRAFT (p192)", papers["rss26_reg_p192_craft"]["hypothesis_score"],
+         papers["rss26_reg_p192_craft"]["hypothesis_pl_margin"], AMBER, "BL"),
+        ("Muninn*", papers["rss26_award_muninn"]["hypothesis_score"],
+         papers["rss26_award_muninn"]["hypothesis_pl_margin"], AMBER, "BL"),
+        (t("弱对照 ×3 均值", "Weak ×3 Avg"), 2,
+         per_tier["weak"]["mean_hypothesis_pl_margin"], CORAL, "REJ"),
     ]
-    zero_x = x1 + 0.108
-    scale = 0.058  # maps [-0.6, +1.3] cleanly inside card width
-    for gtitle, gy, rows in groups:
-        ax.text(x1 + 0.018, gy + 0.125, gtitle, fontsize=9.0, fontweight="bold", color=INK, family=font, zorder=4)
-        ax.plot([zero_x, zero_x], [gy - 0.015, gy + 0.105], ls=":", lw=1.0, color=SLATE,
-                transform=ax.transAxes, zorder=3)
-        for idx, (rname, delta, stat_txt, col) in enumerate(rows):
-            ry = gy + (0.058 if idx == 0 else 0.002)
-            ax.text(x1 + 0.018, ry + 0.020, rname, fontsize=8.4, color=INK, family=font, va="center", zorder=4)
-            bw = abs(delta) * scale
-            bx = zero_x if delta >= 0 else zero_x - bw
-            ax.add_patch(FancyBboxPatch(
-                (bx, ry), max(bw, 0.008), 0.038, boxstyle="round,pad=0.001,rounding_size=0.008",
-                facecolor=col, edgecolor="none", alpha=0.92, transform=ax.transAxes, zorder=4,
-            ))
-            sign_txt = f"{delta:+.2f}"
-            if delta >= 0:
-                ax.text(bx + bw + 0.008, ry + 0.019, f"{sign_txt} · {stat_txt}",
-                        fontsize=7.8, fontweight="bold", color=col, family=font, va="center", zorder=5)
-            else:
-                ax.text(zero_x + 0.008, ry + 0.019, f"{sign_txt} · {stat_txt}",
-                        fontsize=7.8, fontweight="bold", color=col, family=font, va="center", zorder=5)
-    ax.text(x1 + 0.018, y1 + 0.045,
-            t("含 Bootstrap 90% CI 与动态 3 锚点双向对决，反向锚定 AC 定分",
-              "Pairs Bootstrap 90% CI & 3-anchor duels to ground Area Chair [1-4]"),
-            fontsize=8.2, color=MUTED, family=font, va="center", zorder=4)
+    zero_x1 = x1 + 0.187
+    pos_scale1 = 0.0110
+    neg_scale1 = 0.0064
+    ax.plot([zero_x1, zero_x1], [y1 + 0.095, y1 + 0.595], ls=":", lw=1.0, color=SLATE,
+            transform=ax.transAxes, zorder=3)
+    for idx, (pname, hscore, plv, col, vtag) in enumerate(paper_rows):
+        ry = y1 + 0.545 - idx * 0.070
+        ax.text(x1 + 0.015, ry + 0.017, f"{pname}", fontsize=7.9,
+                fontweight="bold" if "*" in pname or idx == 6 else "normal",
+                color=INK, family=font, va="center", zorder=4)
+        # Small discrete [1-4] badge
+        ax.text(x1 + 0.104, ry + 0.017, f"{hscore}/4", fontsize=7.3, fontweight="bold",
+                color=MUTED, family=font, va="center", ha="center", zorder=4)
+        bw = abs(plv) * (pos_scale1 if plv >= 0 else neg_scale1)
+        bx = zero_x1 if plv >= 0 else zero_x1 - bw
+        ax.add_patch(FancyBboxPatch(
+            (bx, ry + 0.003), max(bw, 0.006), 0.028, boxstyle="round,pad=0.001,rounding_size=0.006",
+            facecolor=col, edgecolor="none", alpha=0.92, transform=ax.transAxes, zorder=4,
+        ))
+        txt_x = (bx + bw + 0.005) if plv >= 0 else (zero_x1 + 0.005)
+        ax.text(txt_x, ry + 0.017, f"{plv:+.2f} {vtag}", fontsize=7.1, fontweight="bold",
+                color=col, family=font, va="center", zorder=5)
 
-    # ---------------- CARD 3: 3x Multi-Sample Stability & Actionable Risks ----------------
+    ax.text(x1 + 0.018, y1 + 0.045,
+            t("* RSS 2026 官方获奖论文 · 详见 benchmarks/rss2026_public_benchmark.json",
+              "* RSS 2026 official award winner · see benchmarks/rss2026_public_benchmark.json"),
+            fontsize=7.6, color=MUTED, family=font, va="center", zorder=4)
+
+    # ---------------- CARD 3: v0.6 Production Stack ----------------
     x2, y2, w2, h2 = cards[2]
-    ax.text(x2 + 0.018, y2 + h2 - 0.065, t("3. 3× 多样本稳健 + 风险分层", "3. 3× Panel & Risk Split"),
-            fontsize=11.8, fontweight="bold", color=INK, family=font, va="center", zorder=4)
-    _pill(ax, x2 + w2 - 0.106, y2 + h2 - 0.095, 0.089, 0.058,
-          t("默认 3× 采样", "3× Default"), BLUE_SOFT, BLUE, font, 8.6)
-    ax.text(x2 + 0.018, y2 + h2 - 0.135,
-            t("支持方 / 质疑方 / 标杆 AC / 7 周规划全 3× 并行采样",
-              "3× parallel sampling across Advocate, Skeptic, AC & Charter"),
-            fontsize=8.6, color=MUTED, family=font, va="center", zorder=4)
+    ax.text(x2 + 0.018, y2 + h2 - 0.062, t("3. v0.6 开箱即用工程底座", "3. v0.6 Production Stack"),
+            fontsize=11.4, fontweight="bold", color=INK, family=font, va="center", zorder=4)
+    _pill(ax, x2 + w2 - 0.112, y2 + h2 - 0.092, 0.095, 0.056,
+          t("113 单测+CI", "113 Tests+CI"), BLUE_SOFT, BLUE, font, 8.4)
+    ax.text(x2 + 0.018, y2 + h2 - 0.130,
+            t("多 CLI 混审 · 官方 arXiv 回退 · 盲审看图 · 49 天三态计划",
+              "Multi-CLI panels · Auto arXiv fallback · Cohort vision · 49d Charter"),
+            fontsize=8.0, color=MUTED, family=font, va="center", zorder=4)
 
     kpis = [
-        (y2 + 0.455, TEAL_SOFT, TEAL, "3× Panel",
-         t("多样本投票分布 & 跨模型混审", "Multi-Sample & Cross-Model Panel"),
-         t("支持 --runs 3 与 --panel-models 消偏", "Supports --runs 3 & --panel-models")),
-        (y2 + 0.285, CORAL_SOFT, CORAL, "2-Tier",
-         t("Stage 1 硬伤 vs Stage 2 常规验证", "Stage 1 Blockers vs Stage 2 Routine"),
-         t("常规对照不扣 Stage 1 分，直入 7 周计划", "Routine Stage 2 controls never penalize Stage 1")),
-        (y2 + 0.115, AMBER_SOFT, AMBER, "49 Days",
-         t("3 份 7 周扩展计划择优覆盖", "Best-of-3 7-Week Extension Charter"),
-         t("内置支持 / 否证 / 无法判定三态量化门槛", "Prespecified +/-/inconclusive margins & fallbacks")),
+        (y2 + 0.455, TEAL_SOFT, TEAL, "5 CLIs",
+         t("Codex · Claude · Gemini · OpenAI · Ollama", "Codex · Claude · Gemini · OpenAI · Ollama"),
+         t("原生支持 --panel-models 跨模型盲审消偏", "Native headless CLI & cross-model panels")),
+        (y2 + 0.285, BLUE_SOFT, BLUE, "arXiv",
+         t("官方 API 标题匹配自动回退 (19/20 命中)", "Compliant Official arXiv Fallback (19/20)"),
+         t("遇拦截页自动切 export.arxiv.org，零反爬绕过", "Auto-fallback on bot walls, strict >=0.85 match")),
+        (y2 + 0.115, AMBER_SOFT, AMBER, "4-Tier",
+         t("强通过 / 通过 / 边缘 / 拒稿 + 5 关键页看图", "4-Tier Verdict + 5-Key-Page Cohort Vision"),
+         t("双轴评分+同行站位+硬伤确定性映射，不造假概率", "Deterministic readiness tier, zero fake P(Accept)")),
     ]
     for ky, kbg, kfg, kbig, ktitle, ksub in kpis:
         ax.add_patch(FancyBboxPatch(
             (x2 + 0.018, ky), w2 - 0.036, 0.135, boxstyle="round,pad=0.002,rounding_size=0.014",
             facecolor=kbg, edgecolor="none", transform=ax.transAxes, zorder=3,
         ))
-        ax.text(x2 + 0.030, ky + 0.068, kbig, fontsize=11.5, fontweight="bold", color=kfg,
+        ax.text(x2 + 0.028, ky + 0.068, kbig, fontsize=11.0, fontweight="bold", color=kfg,
                 family=font, va="center", zorder=4)
-        ax.text(x2 + 0.128, ky + 0.090, ktitle, fontsize=8.8, fontweight="bold", color=INK,
+        ax.text(x2 + 0.104, ky + 0.090, ktitle, fontsize=8.1, fontweight="bold", color=INK,
                 family=font, va="center", zorder=4)
-        ax.text(x2 + 0.128, ky + 0.040, ksub, fontsize=7.6, color=MUTED,
+        ax.text(x2 + 0.104, ky + 0.040, ksub, fontsize=7.3, color=MUTED,
                 family=font, va="center", zorder=4)
 
     ax.text(x2 + 0.018, y2 + 0.045,
-            t("100 项离线单元测试全通过 · 纯 MIT/BSD/Apache-2.0 依赖",
-              "100 offline tests passing  ·  100% MIT / BSD / Apache-2.0 stack"),
-            fontsize=8.3, color=MUTED, family=font, va="center", zorder=4)
+            t("GitHub Actions Python 3.11/3.12 CI · 纯 MIT/BSD/Apache-2.0",
+              "GitHub Actions Py 3.11/3.12 CI  ·  100% MIT / BSD / Apache-2.0"),
+            fontsize=7.9, color=MUTED, family=font, va="center", zorder=4)
 
     out = FIG_DIR / ("hero_summary_zh.png" if zh else "hero_summary.png")
     fig.savefig(out, dpi=220, facecolor=BG)

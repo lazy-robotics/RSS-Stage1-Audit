@@ -614,3 +614,49 @@ def test_vision_cohort_end_to_end_and_cli_flags(tmp_path):
         in loaded.audit.notes
     )
     assert any("Peer Stage 1 symmetry: backmatter stripped" in n for n in loaded.audit.notes)
+
+
+def test_candidate_inside_refs_dir_is_excluded_even_after_backmatter_strip(tmp_path):
+    peer_dir = tmp_path / "pool"
+    peer_dir.mkdir()
+    cand_in_pool = peer_dir / "self_paper.md"
+    cand_in_pool.write_text(
+        BODY + "\nWe propose Candidate marker.\n\n## References\n[1] Doe et al., 2024.\n",
+        encoding="utf-8",
+    )
+    other_peer = peer_dir / "other_peer.md"
+    other_peer.write_text(
+        BODY + "\nWe propose Peer marker.\n\n## References\n[1] Roe et al., 2025.\n",
+        encoding="utf-8",
+    )
+    review = run_stage1_audit(cand_in_pool, MockProvider("base"), refs_dir=peer_dir, workers=1)
+    assert review.comparison is not None
+    assert review.comparison.k_peers == 1
+    assert [d.peer_id for d in review.comparison.peer_results] == ["other_peer.md"]
+
+
+def test_benchmark_rss_awards_extracts_verdict_and_auc(draft):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "benchmark_rss_awards",
+        Path(__file__).resolve().parents[1] / "scripts" / "benchmark_rss_awards.py",
+    )
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    import sys
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+
+    review = run_stage1_audit(draft, MockProvider("base"), workers=1)
+    entry = mod.ManifestEntry(paper_id="demo_award", path=draft, tier="award", title="Demo")
+    rec = mod.extract_paper_metrics(entry, review)
+    assert rec["stage1_verdict"] == str(review.stage1_verdict.tier)
+    assert rec["stage1_verdict_label"] == review.stage1_verdict.label_en
+    weak_rec = dict(rec, id="demo_weak", tier="weak", hypothesis_score=1, feasibility_score=1, stage1_verdict="reject")
+    summary = mod.summarize_results([rec, weak_rec])
+    assert summary["roc_auc"]["award_vs_weak"]["hypothesis_score"] == 1.0
+    assert summary["per_tier"]["weak"]["verdict_counts"] == {"reject": 1}
+    assert "award_vs_weak" in mod.format_summary_report(summary)
+
+

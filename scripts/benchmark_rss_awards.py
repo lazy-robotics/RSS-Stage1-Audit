@@ -10,6 +10,7 @@ and exact Mann-Whitney U ROC-AUC separation across tiers (zero extra dependencie
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import math
 import sys
@@ -112,15 +113,19 @@ def load_manifest(manifest_path: Path) -> list[ManifestEntry]:
 
 
 def extract_paper_metrics(entry: ManifestEntry, review: Stage1Review) -> dict[str, Any]:
-    """Extract rubric, Plackett-Luce listwise, and pairwise diagnostics from a Stage1Review."""
+    """Extract rubric, verdict, Plackett-Luce listwise, and pairwise diagnostics from a Stage1Review."""
     lw = review.listwise
     comp = review.comparison or review.stress_test_comparison
+    verdict = review.stage1_verdict
     return {
         "id": entry.paper_id,
         "path": str(entry.path),
         "tier": entry.tier,
         "title": entry.title or review.candidate_title,
         "track": review.contribution_profile.primary_type.value,
+        "stage1_verdict": str(verdict.tier) if verdict else None,
+        "stage1_verdict_label": verdict.label_en if verdict else None,
+        "stage1_verdict_label_zh": verdict.label_zh if verdict else None,
         "hypothesis_score": review.value_of_hypothesis.score,
         "feasibility_score": review.feasibility_of_conclusion.score,
         "hypothesis_pl_margin": lw.hypothesis.pl_margin if lw else None,
@@ -136,8 +141,17 @@ def extract_paper_metrics(entry: ManifestEntry, review: Stage1Review) -> dict[st
     }
 
 
+def _verdict_counts(bucket: Sequence[dict[str, Any]]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for rec in bucket:
+        v = rec.get("stage1_verdict")
+        if v:
+            counts[str(v)] = counts.get(str(v), 0) + 1
+    return counts
+
+
 def summarize_results(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
-    """Aggregate per-tier means, swap-flip rate, and exact pairwise-tier ROC-AUC metrics."""
+    """Aggregate per-tier means, verdict distribution, swap-flip rate, and exact pairwise-tier ROC-AUC metrics."""
     by_tier: dict[str, list[dict[str, Any]]] = {t: [] for t in TIERS}
     for rec in records:
         by_tier[rec["tier"]].append(rec)
@@ -147,6 +161,7 @@ def summarize_results(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
         bucket = by_tier[tier]
         per_tier[tier] = {
             "count": len(bucket),
+            "verdict_counts": _verdict_counts(bucket),
             "mean_hypothesis_score": _mean([r["hypothesis_score"] for r in bucket]),
             "mean_feasibility_score": _mean([r["feasibility_score"] for r in bucket]),
             "mean_hypothesis_pl_margin": _mean([r["hypothesis_pl_margin"] for r in bucket]),
@@ -194,6 +209,7 @@ def format_summary_report(summary: dict[str, Any]) -> str:
     ]
     for tier in TIERS:
         t = summary["per_tier"][tier]
+        vc = ", ".join(f"{k}:{v}" for k, v in sorted(t.get("verdict_counts", {}).items())) or "-"
         lines.append(
             f"{tier:<10} {t['count']:>3} "
             f"{_fmt(t['mean_hypothesis_score'], 2):>9} "
@@ -202,7 +218,7 @@ def format_summary_report(summary: dict[str, Any]) -> str:
             f"{_fmt(t['mean_feasibility_pl_margin']):>9} "
             f"{_fmt(t['mean_hypothesis_rank_percentile']):>9} "
             f"{_fmt(t['mean_feasibility_rank_percentile']):>9} "
-            f"{_fmt(t['mean_swap_flip_rate']):>7}"
+            f"{_fmt(t['mean_swap_flip_rate']):>7}  [{vc}]"
         )
     lines.extend(["", "Exact ROC-AUC Separation (Mann-Whitney U):"])
     lines.append(f"{'Metric':<32} {'award_vs_reg':>14} {'reg_vs_weak':>14} {'award_vs_weak':>14}")
@@ -225,11 +241,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("manifest", type=Path, help="Manifest JSON of labeled manuscripts (tier: award|regular|weak)")
     parser.add_argument("--refs-dir", type=Path, default=None, help="Directory of reference peer PDFs/Markdowns")
     parser.add_argument("--k", type=int, default=10, help="Maximum same-track reference peers per candidate")
-    parser.add_argument("--listwise-perms", type=int, default=5, help="Blind dual-axis listwise permutations")
+    parser.add_argument("--listwise-perms", type=int, default=3, help="Blind dual-axis listwise permutations")
+    parser.add_argument("--pairwise-anchors", type=int, default=3, help="Dynamic Stage C pairwise anchors (0 = all)")
+    parser.add_argument("--runs", type=int, default=3, help="Independent Advocate/Skeptic runs per candidate")
+    parser.add_argument("--chair-runs", type=int, default=3, help="Independent Peer-Anchored Area Chair runs")
+    parser.add_argument("--charter-runs", type=int, default=1, help="Stage 2 charter runs per candidate")
     parser.add_argument("--model", default="codex:gpt-6.3-astra:high", help="Primary provider:model[:effort]")
     parser.add_argument("--cache", type=Path, default=None, help="Local content-addressed response cache directory")
     parser.add_argument("--out", type=Path, default=None, help="Optional JSON output path for benchmark results")
-    parser.add_argument("--workers", type=int, default=4, help="Parallel worker threads per audit")
+    parser.add_argument("--workers", type=int, default=3, help="Parallel worker threads per audit")
     parser.add_argument("--allow-cross-track", action="store_true", help="Allow cross-track reference peers")
     parser.add_argument(
         "--views", nargs="+", choices=("extractive", "full"), default=["extractive"],
@@ -255,11 +275,23 @@ def main(argv: Sequence[str] | None = None) -> int:
             k=args.k,
             strict_same_track=not args.allow_cross_track,
             views=tuple(args.views),
+            runs=args.runs,
+            chair_runs=args.chair_runs,
+            charter_runs=args.charter_runs,
             listwise_perms=args.listwise_perms,
+            pairwise_anchors=args.pairwise_anchors,
             workers=args.workers,
             cache=cache,
         )
-        records.append(extract_paper_metrics(entry, review))
+        rec = extract_paper_metrics(entry, review)
+        records.append(rec)
+        print(
+            f"    -> track={rec['track']} | Hyp={rec['hypothesis_score']}/4 Feas={rec['feasibility_score']}/4 "
+            f"| PL_Hyp={_fmt(rec['hypothesis_pl_margin'])} | Verdict={rec['stage1_verdict']}",
+            flush=True,
+        )
+        del review
+        gc.collect()
 
     summary = summarize_results(records)
     print("\n" + format_summary_report(summary))

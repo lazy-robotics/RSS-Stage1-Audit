@@ -71,8 +71,14 @@ def _parser() -> argparse.ArgumentParser:
     audit.add_argument("--k", type=int, default=10)
     audit.add_argument("--allow-cross-track", action="store_true")
     audit.add_argument("--views", nargs="+", choices=("extractive", "full"), default=["extractive"])
-    audit.add_argument("--model", default="codex:gpt-6.3-astra:high", help="Primary provider:model[:effort]")
-    audit.add_argument("--panel-models", nargs="+", help="Heterogeneous provider specs for multi-model panel")
+    audit.add_argument(
+        "--model", default="codex:gpt-6.3-astra:high",
+        help="Primary provider spec (codex:..., claude:sonnet, gemini:gemini-2.5-pro, openai:..., ollama:...)",
+    )
+    audit.add_argument(
+        "--panel-models", nargs="+",
+        help="Heterogeneous provider specs for multi-model panel (codex:..., claude:sonnet, gemini:gemini-2.5-pro, openai:..., ollama:...)",
+    )
     audit.add_argument("--runs", type=int, default=3, help="Independent Advocate/Skeptic samples per model (default 3)")
     audit.add_argument("--chair-runs", type=int, default=3, help="Independent Area Chair samples (default 3)")
     audit.add_argument("--charter-runs", type=int, default=3, help="Independent Charter Planner samples (default 3)")

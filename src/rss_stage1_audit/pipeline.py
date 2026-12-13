@@ -97,7 +97,7 @@ def run_stage1_audit(
     source_paths_by_id: dict[str, Path] = {doc.doc_id: Path(source.source_path)}
     cohort: CohortSelection | None = None
     if refs_dir is not None or auto_fetch_rss:
-        seen_paths: set[Path] = set()
+        seen_paths: set[Path] = {Path(source.source_path).resolve()}
         peers = []
         for path in peer_paths:
             resolved = path.resolve()

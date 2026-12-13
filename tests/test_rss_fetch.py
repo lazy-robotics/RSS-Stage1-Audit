@@ -12,9 +12,13 @@ from rss_stage1_audit.ingestion import rss_fetch
 from rss_stage1_audit.ingestion.program_index import ProgramPaper, load_manifest
 from rss_stage1_audit.ingestion.rss_fetch import (
     RSS_VOLUME,
+    _download_pdf,
+    _normalize_title,
+    _title_similarity,
     fetch_rss_peers,
     prefilter_program_papers,
     rss_pdf_url,
+    search_arxiv_pdf_url,
 )
 from rss_stage1_audit.schema import ContributionProfile, ContributionType
 
@@ -178,6 +182,7 @@ def test_fetch_rss_peers_caches_manifest_and_pdfs_and_skips_invalid(tmp_path, mo
         k=2,
         max_downloads=5,
         workers=3,
+        arxiv_fallback=False,
     )
 
     manifest_path = tmp_path / "rss_2026_index.json"
@@ -185,7 +190,10 @@ def test_fetch_rss_peers_caches_manifest_and_pdfs_and_skips_invalid(tmp_path, mo
     assert load_manifest(manifest_path) == papers_2026
     assert index_calls == [2026]
     assert len(requested_urls) == 5
-    assert all(ua.startswith("RSS-Stage1-Audit/") for ua in seen_user_agents)
+    assert all(
+        ua == "RSS-Stage1-Audit/0.6 (+https://github.com/lazy-robotics/RSS-Stage1-Audit)"
+        for ua in seen_user_agents
+    )
 
     pdf_dir = tmp_path / "rss_2026_pdfs"
     expected_paths = [pdf_dir / "p001.pdf", pdf_dir / "p002.pdf"]
@@ -213,6 +221,7 @@ def test_fetch_rss_peers_caches_manifest_and_pdfs_and_skips_invalid(tmp_path, mo
         k=2,
         max_downloads=2,
         workers=3,
+        arxiv_fallback=False,
     )
     assert paths_run2 == expected_paths
     assert requested_urls == []
@@ -231,6 +240,7 @@ def test_fetch_rss_peers_caches_manifest_and_pdfs_and_skips_invalid(tmp_path, mo
         k=2,
         max_downloads=5,
         workers=3,
+        arxiv_fallback=False,
     )
     assert paths_run3 == [pdf_dir / "p001.pdf", pdf_dir / "p002.pdf", pdf_dir / "p003.pdf"]
     assert rss_pdf_url(2026, "1") not in requested_urls
@@ -280,3 +290,363 @@ def test_fetch_rss_peers_multi_year_and_argument_validation(tmp_path, monkeypatc
         fetch_rss_peers(cand_title, cand_text, cand_profile, cache_dir=tmp_path, max_downloads=-1)
     with pytest.raises(ValueError, match="workers"):
         fetch_rss_peers(cand_title, cand_text, cand_profile, cache_dir=tmp_path, workers=0)
+    with pytest.raises(ValueError, match="arxiv_min_interval"):
+        fetch_rss_peers(
+            cand_title, cand_text, cand_profile, cache_dir=tmp_path, arxiv_min_interval=-0.1
+        )
+
+
+def _atom_feed(entries: list[tuple[str, str, str | None]]) -> bytes:
+    """Build an arXiv Atom feed from (title, entry_id, optional_pdf_href) tuples."""
+    chunks = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<feed xmlns="http://www.w3.org/2005/Atom">',
+    ]
+    for title, entry_id, pdf_href in entries:
+        chunks.append("  <entry>")
+        chunks.append(f"    <id>{entry_id}</id>")
+        chunks.append(f"    <title>{title}</title>")
+        if pdf_href is not None:
+            chunks.append(
+                f'    <link title="pdf" href="{pdf_href}" rel="related" type="application/pdf"/>'
+            )
+        chunks.append("  </entry>")
+    chunks.append("</feed>")
+    return "\n".join(chunks).encode("utf-8")
+
+
+def _js_reload_html(size: int = 7200) -> bytes:
+    prefix = b"<html><head><script>window.location.reload();</script></head><body>"
+    suffix = b"</body></html>"
+    padding = b"<!-- js anti-bot challenge -->" * (size // 30 + 1)
+    return prefix + padding[: max(0, size - len(prefix) - len(suffix))] + suffix
+
+
+def test_normalize_title_and_title_similarity():
+    assert (
+        _normalize_title("  Force-Grounded: Diffusion_Policy (RSS'26)! \n")
+        == "force grounded diffusion policy rss 26"
+    )
+    assert _normalize_title("   ---   ") == ""
+    assert _normalize_title("") == ""
+
+    exact_a = "Diffusion Policy: Visuomotor Policy Learning via Action Diffusion"
+    exact_b = "diffusion policy - visuomotor policy learning\n  via action diffusion!"
+    assert _title_similarity(exact_a, exact_b) == pytest.approx(1.0)
+    assert _title_similarity(exact_a, exact_b) >= 0.85
+
+    near_match = "Diffusion Policy: Visuomotor Policy Learning via Robotic Action Diffusion"
+    assert _title_similarity(exact_a, near_match) >= 0.85
+    assert _title_similarity(exact_a, near_match) == pytest.approx(
+        _title_similarity(near_match, exact_a)
+    )
+
+    # Distinct papers in the same subfield must be rejected (< 0.85).
+    dp3 = (
+        "3D Diffusion Policy: Generalizable Visuomotor Policy Learning "
+        "via Simple 3D Representations"
+    )
+    assert _title_similarity(exact_a, dp3) < 0.85
+    assert (
+        _title_similarity(
+            "Visuomotor Diffusion Policy for Tactile Manipulation",
+            "Force-Grounded Diffusion Policy for Bimanual Manipulation",
+        )
+        < 0.85
+    )
+
+    # Unrelated robotics papers must score strictly below 0.5.
+    assert (
+        _title_similarity(
+            "Visuomotor Diffusion Policy for Tactile Manipulation",
+            "Tendon-Driven Dexterous Hand Mechanism for In-Hand Grasping",
+        )
+        < 0.5
+    )
+    assert (
+        _title_similarity(
+            "RT-2: Vision-Language-Action Models Transfer Web Knowledge to Robotic Control",
+            "Quadruped Whole-Body MPC over Slippery Terrain with Foot Slip Estimation",
+        )
+        < 0.5
+    )
+    assert _title_similarity("", exact_a) == 0.0
+    assert _title_similarity("???", exact_a) == 0.0
+
+
+def test_arxiv_fallback_on_proceedings_js_reload_html(tmp_path, monkeypatch):
+    paper_title = "Visuomotor Diffusion Policy for Tactile Manipulation"
+    paper = _paper(2026, "42", paper_title)
+    cand_profile = classify_contribution(paper_title, "Imitation learning manipulation policy.")
+
+    proceedings_url = rss_pdf_url(2026, "42")
+    arxiv_pdf_http = "http://arxiv.org/pdf/2601.12345v1"
+    arxiv_pdf_https = "https://arxiv.org/pdf/2601.12345v1"
+    expected_pdf = _valid_pdf(b"arxiv-p042")
+
+    atom_xml = _atom_feed([
+        (
+            "Unrelated Quadruped Locomotion Controller",
+            "http://arxiv.org/abs/2601.00001v1",
+            "http://arxiv.org/pdf/2601.00001v1",
+        ),
+        (
+            "Visuomotor Diffusion Policy\n  for Tactile Manipulation!",
+            "http://arxiv.org/abs/2601.12345v1",
+            arxiv_pdf_http,
+        ),
+    ])
+
+    requested_urls: list[str] = []
+    seen_uas: list[str] = []
+
+    def fake_urlopen(req: Request, timeout: float = 30.0) -> BytesIO:
+        requested_urls.append(req.full_url)
+        seen_uas.append(req.get_header("User-agent") or "")
+        if req.full_url == proceedings_url:
+            return BytesIO(_js_reload_html(7200))
+        if req.full_url.startswith("https://export.arxiv.org/api/query?"):
+            assert "search_query=ti:" in req.full_url
+            assert "max_results=5" in req.full_url
+            return BytesIO(atom_xml)
+        if req.full_url == arxiv_pdf_https:
+            return BytesIO(expected_pdf)
+        raise AssertionError(f"Unexpected URL requested: {req.full_url}")
+
+    monkeypatch.setattr(rss_fetch, "fetch_program_index", lambda year, timeout=30.0: [paper])
+    monkeypatch.setattr(rss_fetch, "urlopen", fake_urlopen)
+
+    paths = fetch_rss_peers(
+        paper_title,
+        "Imitation learning manipulation policy.",
+        cand_profile,
+        years=(2026,),
+        cache_dir=tmp_path,
+        k=1,
+        max_downloads=1,
+        workers=1,
+        arxiv_fallback=True,
+        arxiv_min_interval=0.0,
+    )
+
+    dest = tmp_path / "rss_2026_pdfs" / "p042.pdf"
+    assert paths == [dest]
+    assert dest.is_file()
+    assert dest.read_bytes() == expected_pdf
+    assert list(dest.parent.glob("*.tmp")) == []
+    assert requested_urls[0] == proceedings_url
+    assert requested_urls[1].startswith("https://export.arxiv.org/api/query?")
+    assert requested_urls[2] == arxiv_pdf_https
+    assert all(
+        ua == "RSS-Stage1-Audit/0.6 (+https://github.com/lazy-robotics/RSS-Stage1-Audit)"
+        for ua in seen_uas
+    )
+
+    # Subsequent run must hit local cache without touching proceedings or arXiv.
+    requested_urls.clear()
+    paths_cached = fetch_rss_peers(
+        paper_title,
+        "Imitation learning manipulation policy.",
+        cand_profile,
+        years=(2026,),
+        cache_dir=tmp_path,
+        k=1,
+        max_downloads=1,
+        workers=1,
+        arxiv_fallback=True,
+        arxiv_min_interval=0.0,
+    )
+    assert paths_cached == [dest]
+    assert requested_urls == []
+
+
+def test_arxiv_fallback_rejects_low_similarity_paper(tmp_path, monkeypatch):
+    paper_title = "Visuomotor Diffusion Policy for Tactile Manipulation"
+    proceedings_url = rss_pdf_url(2026, "12")
+    wrong_pdf_url = "https://arxiv.org/pdf/2601.99999v1"
+    atom_xml = _atom_feed([
+        (
+            "Force-Grounded Diffusion Policy for Bimanual Manipulation",
+            "http://arxiv.org/abs/2601.99998v1",
+            "http://arxiv.org/pdf/2601.99998v1",
+        ),
+        (
+            "Tendon-Driven Dexterous Hand Mechanism for In-Hand Grasping",
+            "http://arxiv.org/abs/2601.99999v1",
+            "http://arxiv.org/pdf/2601.99999v1",
+        ),
+    ])
+
+    requested_urls: list[str] = []
+
+    def fake_urlopen(req: Request, timeout: float = 30.0) -> BytesIO:
+        requested_urls.append(req.full_url)
+        if req.full_url == proceedings_url:
+            return BytesIO(_js_reload_html())
+        if req.full_url.startswith("https://export.arxiv.org/api/query?"):
+            return BytesIO(atom_xml)
+        raise AssertionError(f"Should not download mismatched PDF: {req.full_url}")
+
+    monkeypatch.setattr(rss_fetch, "urlopen", fake_urlopen)
+
+    dest = tmp_path / "rss_2026_pdfs" / "p012.pdf"
+    result = _download_pdf(
+        proceedings_url,
+        dest,
+        fallback_title=paper_title,
+        arxiv_fallback=True,
+        arxiv_min_interval=0.0,
+    )
+    assert result is None
+    assert not dest.exists()
+    assert list(dest.parent.glob("*.tmp")) == []
+    assert wrong_pdf_url not in requested_urls
+
+
+def test_arxiv_fallback_disabled_does_not_query_arxiv(tmp_path, monkeypatch):
+    proceedings_url = rss_pdf_url(2026, "19")
+    requested_urls: list[str] = []
+
+    def fake_urlopen(req: Request, timeout: float = 30.0) -> BytesIO:
+        requested_urls.append(req.full_url)
+        if req.full_url == proceedings_url:
+            return BytesIO(_js_reload_html())
+        raise AssertionError(f"arXiv must not be queried when disabled: {req.full_url}")
+
+    monkeypatch.setattr(rss_fetch, "urlopen", fake_urlopen)
+
+    dest = tmp_path / "rss_2026_pdfs" / "p019.pdf"
+    result = _download_pdf(
+        proceedings_url,
+        dest,
+        fallback_title="Visuomotor Diffusion Policy for Tactile Manipulation",
+        arxiv_fallback=False,
+        arxiv_min_interval=0.0,
+    )
+    assert result is None
+    assert not dest.exists()
+    assert requested_urls == [proceedings_url]
+
+
+def test_arxiv_fallback_when_both_proceedings_and_arxiv_fail(tmp_path, monkeypatch):
+    proceedings_url = rss_pdf_url(2026, "25")
+    title = "Visuomotor Diffusion Policy for Tactile Manipulation"
+
+    # Case 1: Both proceedings and arXiv API raise network errors.
+    monkeypatch.setattr(
+        rss_fetch,
+        "urlopen",
+        lambda req, timeout=30.0: (_ for _ in ()).throw(URLError("network unreachable")),
+    )
+    dest1 = tmp_path / "rss_2026_pdfs" / "p025.pdf"
+    assert (
+        _download_pdf(
+            proceedings_url,
+            dest1,
+            fallback_title=title,
+            arxiv_fallback=True,
+            arxiv_min_interval=0.0,
+        )
+        is None
+    )
+    assert not dest1.exists()
+
+    # Case 2: Proceedings returns JS HTML and arXiv API returns malformed XML.
+    def fake_bad_xml(req: Request, timeout: float = 30.0) -> BytesIO:
+        if req.full_url == proceedings_url:
+            return BytesIO(_js_reload_html())
+        return BytesIO(b"<feed><broken")
+
+    monkeypatch.setattr(rss_fetch, "urlopen", fake_bad_xml)
+    assert (
+        _download_pdf(
+            proceedings_url,
+            dest1,
+            fallback_title=title,
+            arxiv_fallback=True,
+            arxiv_min_interval=0.0,
+        )
+        is None
+    )
+    assert not dest1.exists()
+
+    # Case 3: arXiv API matches, but arXiv PDF download returns non-PDF HTML.
+    atom_xml = _atom_feed([
+        (title, "http://arxiv.org/abs/2601.77777v1", "http://arxiv.org/pdf/2601.77777v1"),
+    ])
+
+    def fake_bad_arxiv_pdf(req: Request, timeout: float = 30.0) -> BytesIO:
+        if req.full_url == proceedings_url:
+            return BytesIO(_js_reload_html())
+        if req.full_url.startswith("https://export.arxiv.org/api/query?"):
+            return BytesIO(atom_xml)
+        return BytesIO(b"<html>503 Service Unavailable</html>" * 50)
+
+    monkeypatch.setattr(rss_fetch, "urlopen", fake_bad_arxiv_pdf)
+    assert (
+        _download_pdf(
+            proceedings_url,
+            dest1,
+            fallback_title=title,
+            arxiv_fallback=True,
+            arxiv_min_interval=0.0,
+        )
+        is None
+    )
+    assert not dest1.exists()
+    assert list(dest1.parent.glob("*.tmp")) == []
+
+
+def test_search_arxiv_pdf_url_id_conversion_secondary_query_and_rate_limit(monkeypatch):
+    title = 'Act3D: 3D Feature Field "Transformers" for Robotic Manipulation'
+    queries: list[str] = []
+
+    empty_feed = _atom_feed([])
+    id_only_match = _atom_feed([
+        (
+            "Act3D: 3D Feature Field Transformers for Robotic Manipulation",
+            "http://arxiv.org/abs/2602.54321v2",
+            None,
+        ),
+    ])
+
+    def fake_urlopen(req: Request, timeout: float = 20.0) -> BytesIO:
+        queries.append(req.full_url)
+        if "search_query=ti:" in req.full_url:
+            return BytesIO(empty_feed)
+        assert "search_query=all:" in req.full_url
+        return BytesIO(id_only_match)
+
+    monkeypatch.setattr(rss_fetch, "urlopen", fake_urlopen)
+    pdf_url = search_arxiv_pdf_url(title, min_interval=0.0)
+    assert pdf_url == "https://arxiv.org/pdf/2602.54321v2.pdf"
+    assert len(queries) == 2
+    assert "search_query=ti:" in queries[0]
+    assert "search_query=all:" in queries[1]
+
+    # Empty title returns None without hitting network.
+    queries.clear()
+    assert search_arxiv_pdf_url('   ""   ', min_interval=0.0) is None
+    assert queries == []
+
+    # Polite rate limiting via _ARXIV_LOCK and _LAST_ARXIV_REQUEST_TS.
+    sleeps: list[float] = []
+    clock = [100.0]
+
+    def fake_monotonic() -> float:
+        return clock[0]
+
+    def fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        clock[0] += seconds
+
+    monkeypatch.setattr(rss_fetch, "_LAST_ARXIV_REQUEST_TS", 0.0)
+    monkeypatch.setattr(rss_fetch.time, "monotonic", fake_monotonic)
+    monkeypatch.setattr(rss_fetch.time, "sleep", fake_sleep)
+    monkeypatch.setattr(rss_fetch, "urlopen", lambda req, timeout=20.0: BytesIO(id_only_match))
+
+    assert search_arxiv_pdf_url(title, min_interval=1.0) == "https://arxiv.org/pdf/2602.54321v2.pdf"
+    assert sleeps == []
+    clock[0] += 0.25
+    assert search_arxiv_pdf_url(title, min_interval=1.0) == "https://arxiv.org/pdf/2602.54321v2.pdf"
+    assert sleeps == [pytest.approx(0.75)]

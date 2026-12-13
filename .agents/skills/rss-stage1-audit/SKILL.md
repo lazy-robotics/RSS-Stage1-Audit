@@ -34,7 +34,7 @@ Verify `extraction_valid`, `blinding_passed`, `page_budget_warning`, and `determ
 
 ### 2. Fetch Same-Track RSS 2025/2026 Peers (`fetch-rss`)
 
-Pre-download and cache official RSS 2025 or 2026 proceedings papers into a local peer library (or let `run --auto-fetch-rss` handle it on demand):
+Pre-download and cache official RSS 2025 or 2026 proceedings papers into a local peer library (or let `run --auto-fetch-rss` handle it on demand). When `roboticsproceedings.org` serves a non-PDF anti-bot reload page, `fetch-rss` automatically falls back to the official `export.arxiv.org` Atom API with strict title-similarity matching (`>= 0.85`), polite throttling, and `%PDF` header verification:
 
 ```bash
 rss-stage1-audit fetch-rss draft.pdf --years 2026 --out rss2026_peers
@@ -43,6 +43,13 @@ rss-stage1-audit fetch-rss draft.pdf --years 2025 2026 --out rss_peers
 ```
 
 ### 3. Run a Stage 1 Audit (`run` / `audit`)
+
+Supported model backends (`--model`, `--panel-models`, `--chair-model`):
+- `codex:<model>[:effort]` (e.g., `codex:gpt-6.3-astra:max`, `codex:gpt-6.3-astra:high`)
+- `claude:<model>` (e.g., `claude:sonnet`, `claude:claude-opus-4-1` — headless `claude -p --tools ""`)
+- `gemini:<model>` (e.g., `gemini:gemini-2.5-pro` — headless `gemini --model ... -p ""`)
+- `openai:<model>` (OpenAI-compatible / Gemini / DeepSeek API endpoints)
+- `ollama:<model>` (fully local offline models)
 
 **Single-paper audit (fast baseline):**
 

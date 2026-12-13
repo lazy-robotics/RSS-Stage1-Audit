@@ -8,10 +8,11 @@
 
 [English](README.md) · [简体中文](README_CN.md) · [**Stage 1 Rubric (YAML)**](protocols/rss2027_stage1/rubric.yaml) · [**Example Review Dashboard (PDF)**](examples/sample_stage1_review_en.pdf)
 
+[![CI](https://github.com/lazy-robotics/RSS-Stage1-Audit/actions/workflows/ci.yml/badge.svg)](https://github.com/lazy-robotics/RSS-Stage1-Audit/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-1d4ed8.svg)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0d9488.svg)](LICENSE)
 [![Protocol: RSS 2027 Stage 1](https://img.shields.io/badge/RSS%202027-Stage%201%20%285%2B1p%20%C2%B7%201--4%20Two--Axis%29-007568.svg)](protocols/rss2027_stage1/rubric.yaml)
-[![Tests: 100 Passed](https://img.shields.io/badge/tests-100%20passed-15803d.svg)](tests/)
+[![Tests: 113 Passed](https://img.shields.io/badge/tests-113%20passed-15803d.svg)](tests/)
 [![Agent Skill](https://img.shields.io/badge/Agent%20Skill-Codex%20%C2%B7%20Claude%20%C2%B7%20Gemini%20%C2%B7%20Cursor-7c3aed.svg)](#1-use-directly-with-your-ai-agent-recommended)
 
 </div>
@@ -37,6 +38,23 @@ Asking an LLM to *"grade my 5-page Stage 1 abstract 1–4"* in isolation breaks 
 - **First-Principles Risk Splitting (`stage1_blocking` vs. `stage2_routine`):** Skeptic attacks core physical/modeling assumptions and genuine 7-week execution blockers instead of nitpicking implicit hypothesis headings or unfinished cross-embodiment transfer. Routine Stage 2 controls (extra seeds, compute-matched ablations, timing audits) never penalize Stage 1 scores — they flow directly into the 49-day Extension Charter.
 - **Dual-Axis Plackett-Luce + Dynamic Stage C Anchors + Peer-Anchored 3× AC:** Fits Hunter's MM Plackett-Luce latent strength ($\hat{\theta}$, $\Delta_{\text{PL}}$, bootstrap 90% CI, normalized peer percentile $r$, Kendall's $\tau$) across $P=3$ blind permutations on both official axes, selects boundary + stratified anchors for zero-position-bias `A/B + B/A` duels, and feeds objective peer standing to 3× Area Chair so discrete `[1–4]` ratings and continuous $\Delta_{\text{PL}}$ reinforce one another.
 - **3× Multi-Sample & Cross-Model Panels (`--runs 3`, `--panel-models`) + Deterministic 4-Tier Verdict (`Strong Pass / Pass / Borderline / Reject`):** Eliminates single-sample noise and single-model style drift across Advocate, Skeptic, Area Chair, and Charter Planner (`--charter-runs 3`), and maps the official two axes + same-track peer standing into a transparent, auditable **4-tier Stage 1 readiness verdict** (no fake uncalibrated `P(Accept)`).
+- **Zero-Friction Peer Fetching with Compliant Official arXiv Fallback:** When `roboticsproceedings.org` serves a JS anti-bot page, `fetch-rss` / `--auto-fetch-rss` never attempts anti-bot bypass — instead it automatically queries the official `export.arxiv.org` Atom API with strict title-similarity verification (`>= 0.85`), polite rate limiting, and `%PDF` validation (`19/20` real RSS 2026 hit rate verified live).
+
+---
+
+## Public RSS 2026 Validation Benchmark (`n = 9`, 100% Public & Uncherry-Picked)
+
+We evaluated `RSS-Stage1-Audit v0.6.0` strictly blind (`k=10` same-track self-excluded RSS peer pool, `P=3` listwise permutations, `3` dynamic anchors, `codex:gpt-6.3-astra:medium`) on a track-matched **3×3×3** public benchmark (`2 learned_policy + 1 hardware_mechanism` per tier): **3 RSS 2026 official award winners** (*FlashSAC*, *NeuralActuator*, *Muninn*), **3 RSS 2026 regular accepted papers** (*CAP p141*, *SimToolReal p151*, *CRAFT p192*), and **3 original synthetic weak Stage 1 controls** ([`benchmarks/weak_controls/`](benchmarks/weak_controls/)). Full machine-readable results are published in [`benchmarks/rss2026_public_benchmark.json`](benchmarks/rss2026_public_benchmark.json).
+
+| Public Tier (`n=3` each) | Mean `Hyp [1–4]` | Mean `Feas [1–4]` | Mean $\Delta_{\text{PL}}$ (Hyp) | Mean Peer Pct (Hyp) | Weak/Tier Swap-Flip | 4-Tier Stage 1 Verdicts |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **RSS 2026 Award Winners** | `3.67` | `3.00` | **`+3.29`** | **`72.2%`** | `0.667` | `2 Strong Pass` (*FlashSAC*, *NeuralActuator*) · `1 Borderline` (*Muninn*†) |
+| **RSS 2026 Regular Accepted** | `3.67` | `3.00` | **`+2.63`** | **`66.7%`** | `0.444` | `1 Strong Pass` (*CAP*) · `1 Pass` (*SimToolReal*) · `1 Borderline` (*CRAFT*) |
+| **Synthetic Weak Controls** | `2.00` | `1.67` | **`-10.23`** | **`0.0%`** | **`0.000`** | **`3 / 3 Reject`** (*all 3 ranked dead last at `0.0%` on both axes*) |
+
+- **Exact Mann-Whitney U ROC-AUC**: **`1.000`** for both *Award vs. Weak* and *Regular vs. Weak* across all 6 rubric & Plackett-Luce metrics (`1.000` Real RSS vs. Weak), with **mean blind rank stability Kendall's $\tau = 0.80$** (`0.71–0.93`).
+- **Why Plackett-Luce beats discrete `[1–4]` alone**: Four of the six real RSS 2026 papers tie identically at `Hyp = 4/4, Feas = 3/4` (discrete *Award vs. Regular* `AUC = 0.500`), whereas continuous $\Delta_{\text{PL}}$ resolves them cleanly across a **7.6 log-unit span** (`+6.40` *NeuralActuator* > `+5.88` *CAP* > `+4.63` *FlashSAC* > `+2.65` *SimToolReal* > `-0.63` *CRAFT* > `-1.17` *Muninn*).
+- *†Honest reporting (no cherry-picking):* *Muninn* (a trajectory-diffusion sampling speed-up paper) landed at `Borderline` (`-1.17`) against a manipulation-heavy `learned_policy` pool after Skeptic flagged calibration assumptions; we report all 9 papers transparently.
 
 ---
 
@@ -51,7 +69,7 @@ Every `rss-stage1-audit run` outputs a strict Pydantic v2 JSON receipt, detailed
 | **Value of Hypothesis** *(Primary)* | `1` Limited Interest · `2` Possibly Interesting · `3` Interesting · `4` Strongly Interesting | First-principles scientific value, conceptual delta vs. closest prior work, and potential for broad community adoption if confirmed or decisively falsified (even over established primitives, like ACT / Diffusion Policy). |
 | **Feasibility of Conclusion** *(Secondary)* | `1` Weak · `2` Limited · `3` Good · `4` Very Strong | Soundness, preliminary empirical signal, and whether the hypothesis can be decisively supported or falsified within the **~7-week (`49`-day)** Stage 2 window without blocking math, hardware, or data flaws. |
 
-*Inspect synthetic anonymized bilingual dashboard reports generated directly by `RSS-Stage1-Audit v0.5.0`: **[English Dashboard (PDF)](examples/sample_stage1_review_en.pdf)** ([MD](examples/sample_stage1_review_en.md)) · **[简体中文报告 (PDF)](examples/sample_stage1_review_zh.pdf)** ([MD](examples/sample_stage1_review_zh.md)) · **[Validated Schema JSON](examples/sample_stage1_review.json)**.*
+*Inspect synthetic anonymized bilingual dashboard reports generated directly by `RSS-Stage1-Audit v0.6.0`: **[English Dashboard (PDF)](examples/sample_stage1_review_en.pdf)** ([MD](examples/sample_stage1_review_en.md)) · **[简体中文报告 (PDF)](examples/sample_stage1_review_zh.pdf)** ([MD](examples/sample_stage1_review_zh.md)) · **[Validated Schema JSON](examples/sample_stage1_review.json)**.*
 
 ---
 
@@ -89,25 +107,25 @@ Install RSS-Stage1-Audit as a native **Agent Skill** across Codex, Claude Code, 
 # 1. Local zero-LLM check (extraction, blinding, track, page budget, arithmetic contradictions)
 rss-stage1-audit inspect draft.pdf --json
 
-# 2. Full 3× Peer-Anchored Stage 1 audit (k=10 same-track peers, P=3 Plackett-Luce, 3 dynamic anchors, full + representative 5-page cohort vision)
+# 2. Full 3× Peer-Anchored Stage 1 audit (auto-fetches same-track RSS 2026 peers via official arXiv fallback, k=10, P=3 Plackett-Luce, 3 dynamic anchors, full + representative 5-page cohort vision)
 rss-stage1-audit run draft.pdf `
-  --refs-dir ./rss2026_peers --k 10 `
+  --auto-fetch-rss 2026 --k 10 `
   --listwise-perms 3 --pairwise-anchors 3 `
   --runs 3 --chair-runs 3 --charter-runs 3 `
   --vision --vision-cohort --model codex:gpt-6.3-astra:max `
   --workers 4 --cache ./audit_cache --lang en --out ./reports/stage1
 
-# 3. Optional: cross-model heterogeneous panel (eliminates single-model bias)
+# 3. Optional: cross-model heterogeneous CLI panel (Codex + Claude + Gemini eliminates single-vendor bias)
 rss-stage1-audit run draft.pdf `
   --refs-dir ./rss2026_peers --k 10 --pairwise-anchors 3 `
-  --panel-models codex:gpt-6.3-astra:max openai:gemini-4-pro `
+  --panel-models codex:gpt-6.3-astra:max claude:sonnet gemini:gemini-2.5-pro `
   --chair-model codex:gpt-6.3-astra:max --lang zh --out ./reports/panel
 
 # 4. Zero-network offline replay in English or Chinese from any saved JSON receipt
 rss-stage1-audit replay ./reports/stage1.json --lang zh --out ./reports/stage1_zh
 ```
 
-*Supports `codex:model[:effort]`, `openai:model` (OpenAI / Gemini / DeepSeek compatible endpoints), and offline `ollama:model`.*
+*Supports 5 native backends: `codex:model[:effort]`, `claude:model`, `gemini:model`, `openai:model` (OpenAI / Gemini / DeepSeek compatible endpoints), and offline `ollama:model`.*
 
 ---
 
@@ -121,7 +139,7 @@ rss-stage1-audit replay ./reports/stage1.json --lang zh --out ./reports/stage1_z
 | :--- | :--- |
 | [`protocols/rss2027_stage1/rubric.yaml`](protocols/rss2027_stage1/rubric.yaml) | Official RSS 2027 Stage 1 two-axis `[1–4]` rubric, page budget (`5+1`), and anti-nitpick policies |
 | [`protocols/rss2027_stage1/timeline.yaml`](protocols/rss2027_stage1/timeline.yaml) | RSS 2027 Stage 1 → Stage 2 `49`-day extension window specification |
-| [`scripts/benchmark_rss_awards.py`](scripts/benchmark_rss_awards.py) | Objective ROC-AUC & Plackett-Luce separation harness across Award / Regular / Weak manuscripts |
+| [`scripts/benchmark_rss_awards.py`](scripts/benchmark_rss_awards.py) · [`benchmarks/`](benchmarks/rss2026_public_benchmark.json) | Reproducible ROC-AUC & Plackett-Luce separation harness + 100% public RSS 2026 3×3×3 results & weak controls |
 | [`.agents/skills/rss-stage1-audit/SKILL.md`](.agents/skills/rss-stage1-audit/SKILL.md) | Bundled Agent Skill definition for automated robotics Stage 1 auditing |
 | [`NOTICE`](NOTICE) · [`LICENSE`](LICENSE) | **MIT License** (100% permissive MIT / BSD / Apache-2.0 stack; incorporates peer-anchored ideas from [P-Accept](https://github.com/mikutyan4/P-Accept)) |
 

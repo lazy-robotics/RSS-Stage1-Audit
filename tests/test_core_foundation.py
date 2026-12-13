@@ -4,7 +4,7 @@ import hashlib
 import json
 from dataclasses import replace
 from io import BytesIO
-from subprocess import CompletedProcess
+from subprocess import CalledProcessError, CompletedProcess
 from unittest.mock import patch
 
 import pytest
@@ -23,7 +23,9 @@ from rss_stage1_audit.protocol import (
     ExecutionMode, FEASIBILITY_OF_CONCLUSION_LABELS, VALUE_OF_HYPOTHESIS_LABELS,
     load_rss2027_protocol,
 )
-from rss_stage1_audit.providers import create_provider, parse_json_object
+from rss_stage1_audit.providers import (
+    ClaudeCLIProvider, GeminiCLIProvider, create_provider, parse_json_object,
+)
 from rss_stage1_audit.providers.cache import ContentAddressedCache, image_content_hashes
 from rss_stage1_audit.schema import (
     AxisComparisonStats, AxisReview, ExtractionStatus, RoleReview, Stage1Review,
@@ -377,3 +379,121 @@ def test_provider_transports(tmp_path, monkeypatch):
 def test_invalid_provider_output(raw):
     with pytest.raises(ValueError):
         parse_json_object(raw)
+
+
+def test_claude_and_gemini_provider_factory():
+    bare_claude = create_provider("claude")
+    assert isinstance(bare_claude, ClaudeCLIProvider)
+    assert bare_claude.model == "sonnet"
+    assert bare_claude.execution_mode == ExecutionMode.REMOTE_NO_TOOLS
+
+    opus = create_provider("claude:opus")
+    assert isinstance(opus, ClaudeCLIProvider) and opus.model == "opus"
+
+    bare_gemini = create_provider("gemini")
+    assert isinstance(bare_gemini, GeminiCLIProvider)
+    assert bare_gemini.model == "gemini-2.5-pro"
+    assert bare_gemini.execution_mode == ExecutionMode.REMOTE_NO_TOOLS
+
+    flash = create_provider("gemini:gemini-2.5-flash")
+    assert isinstance(flash, GeminiCLIProvider) and flash.model == "gemini-2.5-flash"
+
+    for invalid in ("claude:", "gemini:", "claude:   ", "gemini:   "):
+        with pytest.raises(ValueError):
+            create_provider(invalid)
+
+
+def test_claude_cli_provider_transport_and_honest_images(tmp_path):
+    img = tmp_path / "page.png"
+    img.write_bytes(b"png")
+    provider = create_provider("claude:opus")
+    with (
+        patch("rss_stage1_audit.providers.claude_cli.shutil.which", return_value="/usr/local/bin/claude"),
+        patch("rss_stage1_audit.providers.claude_cli.subprocess.run") as run,
+    ):
+        run.return_value = CompletedProcess([], 0, stdout='{"ok": true}')
+        response = provider.complete("审查提示", [img])
+        args = run.call_args.args[0]
+        kwargs = run.call_args.kwargs
+        assert args == [
+            "/usr/local/bin/claude", "-p", "--model", "opus", "--tools", "", "--output-format", "text",
+        ]
+        assert kwargs["input"] == "审查提示"
+        assert kwargs["capture_output"] is True and kwargs["text"] is True
+        assert kwargs["encoding"] == "utf-8" and kwargs["errors"] == "replace"
+        assert kwargs["timeout"] == 960.0 and not kwargs.get("shell")
+        assert response.model == "opus"
+        assert response.execution_mode == ExecutionMode.REMOTE_NO_TOOLS
+        assert response.images_delivered is False
+        assert parse_json_object(response.raw_text) == {"ok": True}
+
+
+def test_gemini_cli_provider_transport_and_honest_images(tmp_path):
+    img = tmp_path / "page.png"
+    img.write_bytes(b"png")
+    provider = create_provider("gemini:gemini-2.5-flash")
+    with (
+        patch("rss_stage1_audit.providers.gemini_cli.shutil.which", return_value="/usr/local/bin/gemini"),
+        patch("rss_stage1_audit.providers.gemini_cli.subprocess.run") as run,
+    ):
+        run.return_value = CompletedProcess([], 0, stdout='{"ok": true}')
+        response = provider.complete("审查提示", [img])
+        args = run.call_args.args[0]
+        kwargs = run.call_args.kwargs
+        assert args == ["/usr/local/bin/gemini", "--model", "gemini-2.5-flash", "-p", ""]
+        assert kwargs["input"] == "审查提示"
+        assert kwargs["capture_output"] is True and kwargs["text"] is True
+        assert kwargs["encoding"] == "utf-8" and kwargs["errors"] == "replace"
+        assert kwargs["timeout"] == 960.0 and not kwargs.get("shell")
+        assert response.model == "gemini-2.5-flash"
+        assert response.execution_mode == ExecutionMode.REMOTE_NO_TOOLS
+        assert response.images_delivered is False
+        assert parse_json_object(response.raw_text) == {"ok": True}
+
+
+@pytest.mark.parametrize(
+    ("provider_cls", "module_path", "cli_name"),
+    [
+        (ClaudeCLIProvider, "rss_stage1_audit.providers.claude_cli", "claude"),
+        (GeminiCLIProvider, "rss_stage1_audit.providers.gemini_cli", "gemini"),
+    ],
+)
+def test_claude_and_gemini_cli_retry_and_missing_binary(provider_cls, module_path, cli_name):
+    provider = provider_cls(max_retries=2)
+    with (
+        patch(f"{module_path}.shutil.which", return_value=cli_name),
+        patch(f"{module_path}.time.sleep") as sleep,
+        patch(f"{module_path}.subprocess.run") as run,
+    ):
+        run.side_effect = [
+            CompletedProcess([cli_name], 1, stdout="", stderr="rate limited"),
+            CalledProcessError(1, [cli_name], stderr="transient error"),
+            CompletedProcess([cli_name], 0, stdout='{"recovered": true}'),
+        ]
+        response = provider.complete("prompt")
+        assert run.call_count == 3 and sleep.call_count == 2
+        assert parse_json_object(response.raw_text) == {"recovered": True}
+        assert response.images_delivered is False
+
+    failing = provider_cls(max_retries=1)
+    with (
+        patch(f"{module_path}.shutil.which", return_value=cli_name),
+        patch(f"{module_path}.time.sleep") as sleep,
+        patch(f"{module_path}.subprocess.run") as run,
+    ):
+        run.side_effect = [
+            CompletedProcess([cli_name], 1, stdout="", stderr="err1"),
+            CompletedProcess([cli_name], 1, stdout="", stderr="err2"),
+        ]
+        with pytest.raises(CalledProcessError):
+            failing.complete("prompt")
+        assert run.call_count == 2 and sleep.call_count == 1
+
+    with (
+        patch(f"{module_path}.shutil.which", return_value=None),
+        patch(f"{module_path}.subprocess.run", side_effect=FileNotFoundError("not found")) as run,
+    ):
+        with pytest.raises(RuntimeError, match=rf"{cli_name}.*PATH"):
+            provider.complete("prompt")
+        assert run.call_count == 1
+        assert run.call_args.args[0][0] == cli_name
