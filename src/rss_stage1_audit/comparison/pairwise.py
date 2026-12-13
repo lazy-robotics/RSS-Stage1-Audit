@@ -3,10 +3,13 @@
 from collections import Counter
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import threading
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..ingestion.render import render_blind_contact_sheet
 from ..providers import BaseProvider
 from ..providers.cache import ContentAddressedCache
 from ..review._requests import RULES, ReviewClient, client, evidence
@@ -28,13 +31,15 @@ class _Vote(BaseModel):
 
 _PROMPT = f"""Bidirectional pairwise review. Judge A and B independently of order.
 {RULES}
+Stage-1-vs-Full-Paper Symmetry Guard: Both papers are deterministically normalized to the
+same 5-content-page Stage 1 window (zero LLM rewriting). Judge hypothesis value,
+physical/mathematical soundness, causal identifiability, and 7-week tractability rather
+than camera-ready polish or finished multi-robot deployment volume; never reward full-paper
+polish over a Stage 1 proposal with preliminary experiments.
 Return exactly hypothesis_outcome (Value of Hypothesis), feasibility_outcome
 (Feasibility of Conclusion) and summary (concise rationale for both axes, refer
 to A and B). For EACH verdict use exactly one of A_STRONGER, B_STRONGER,
-EQUIVALENT, INSUFFICIENT_EVIDENCE, INCOMPARABLE. Do not prefer a longer or more
-polished paper, and do not penalize a Stage 1 proposal for preliminary experiments
-versus finished multi-robot camera-ready validation; compare the scientific value
-of the core hypothesis and the 7-week tractability of reaching a decisive conclusion."""
+EQUIVALENT, INSUFFICIENT_EVIDENCE, INCOMPARABLE."""
 _REVERSE = {Outcome.A_STRONGER: Outcome.B_STRONGER, Outcome.B_STRONGER: Outcome.A_STRONGER}
 
 
@@ -64,20 +69,64 @@ def run_bidirectional_pairwise(
     provider: BaseProvider | ReviewClient, *, cohort_tier: CohortTier,
     workers: int = 4, cache: ContentAddressedCache | None = None,
     selected_anchors: Sequence[str] = (),
+    paper_sources: dict[str, Path] | None = None,
+    vision_sheet_dir: Path | None = None,
+    max_content_pages: int = 5,
 ) -> ComparisonSummary:
     """Flip rate is the fraction of peers with a substantive order conflict on either axis."""
     if any(pack.view != candidate_pack.view for pack, _, _ in peer_packs_with_meta):
         raise ValueError("Pairwise evidence views must match")
     transport = client(provider, cache)
     candidate = evidence(candidate_pack)
+    render_lock = threading.Lock()
 
     def compare(peer: PeerPack) -> tuple[PairwisePeerResult, bool]:
         pack, title, track = peer
         other = evidence(pack)
         calls = []
-        for order, a, b in (("A/B", candidate, other), ("B/A", other, candidate)):
+        cand_id, peer_id = candidate_pack.paper_id, pack.paper_id
+        for order, (a_id, a), (b_id, b) in (
+            ("A/B", (cand_id, candidate), (peer_id, other)),
+            ("B/A", (peer_id, other), (cand_id, candidate)),
+        ):
+            duel_images: tuple[Path, ...] = ()
+            attached_slots: list[str] = []
+            if paper_sources is not None and vision_sheet_dir is not None:
+                sheets: list[Path] = []
+                with render_lock:
+                    for slot_label, pid in (("Paper A", a_id), ("Paper B", b_id)):
+                        source_path = paper_sources.get(pid)
+                        if source_path is None:
+                            continue
+                        sheet = render_blind_contact_sheet(
+                            source_path, vision_sheet_dir,
+                            max_content_pages=max_content_pages, label=slot_label,
+                        )
+                        if sheet is not None:
+                            sheets.append(sheet)
+                            attached_slots.append(slot_label)
+                duel_images = tuple(sheets)
+
+            instructions = _PROMPT
+            if duel_images:
+                if attached_slots == ["Paper A", "Paper B"]:
+                    instructions = (
+                        f"{_PROMPT}\nAttached blinded contact-sheet images correspond 1-to-1 with "
+                        "Paper A (first image) and Paper B (second image). Judge visual evidence "
+                        "(architecture diagrams, hardware setups, plots, error bars) symmetrically "
+                        "alongside the text."
+                    )
+                else:
+                    instructions = (
+                        f"{_PROMPT}\nAttached blinded contact-sheet image corresponds to "
+                        f"{', '.join(attached_slots)}. Judge visual evidence (architecture "
+                        "diagrams, hardware setups, plots, error bars) symmetrically alongside "
+                        "the text."
+                    )
+
             vote, response = transport.ask(
-                f"pairwise:{order}", _PROMPT, f"Paper A:\n{a}\n\nPaper B:\n{b}", _Vote.model_validate,
+                f"pairwise:{order}", instructions, f"Paper A:\n{a}\n\nPaper B:\n{b}",
+                _Vote.model_validate, image_paths=duel_images,
             )
             record = vote.model_dump() if vote else dict(
                 hypothesis_outcome="INVALID", feasibility_outcome="INVALID",

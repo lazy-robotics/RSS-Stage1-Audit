@@ -72,6 +72,67 @@ def load_document(
     )
 
 
+_REFERENCES_HEADING = re.compile(
+    r"(?im)^[ \t\xa0#*_]*(?:[IVX\d]+\.?[ \t\xa0]+)?(?:r[ \t]?eferences|bibliography)"
+    r"[ \t\xa0:*_#]*(?=\r?$|\f|\[\d+\])"
+)
+_REF_PAGE_START_NON_WS_LIMIT = 120
+
+
+def _find_references_heading(text: str) -> tuple[int, bool] | None:
+    """Return ``(start_idx, is_page_start)`` for a References/Bibliography heading, or ``None``."""
+    match = _REFERENCES_HEADING.search(text)
+    if not match:
+        return None
+    prefix_non_ws = sum(not ch.isspace() for ch in text[:match.start()])
+    return match.start(), prefix_non_ws <= _REF_PAGE_START_NON_WS_LIMIT
+
+
+def truncate_to_stage1_content_pages(
+    doc: LoadedDocument, *, max_content_pages: int = 5
+) -> LoadedDocument:
+    """Deterministically cap a PDF to Stage 1 content pages, excluding References."""
+    if (
+        max_content_pages < 1
+        or not doc.page_texts
+        or doc.extraction_status != ExtractionStatus.NATIVE_OK
+        or Path(doc.source_path).suffix.lower() != ".pdf"
+    ):
+        return doc
+
+    kept: list[str] = []
+    for page in doc.page_texts[:max_content_pages]:
+        ref_hit = _find_references_heading(page)
+        if ref_hit is not None:
+            start_idx, starts_with_refs = ref_hit
+            if starts_with_refs:
+                break
+            before = page[:start_idx].rstrip()
+            if before:
+                kept.append(before)
+            break
+        kept.append(page)
+
+    if not kept or kept == doc.page_texts:
+        return doc
+
+    new_raw_text = "\n\n".join(kept)
+    error = _quality_error(new_raw_text)
+    return LoadedDocument(
+        doc_id=doc.doc_id,
+        title=doc.title,
+        source_path=doc.source_path,
+        raw_text=new_raw_text,
+        page_count=doc.page_count,
+        page_texts=kept,
+        extraction_status=(
+            ExtractionStatus.EXTRACTION_FAILED if error else ExtractionStatus.NATIVE_OK
+        ),
+        extraction_error=error,
+        content_sha256=doc.content_sha256,
+    )
+
+
 def check_stage1_page_budget(doc: LoadedDocument) -> str | None:
     if Path(doc.source_path).suffix.lower() != ".pdf" or doc.page_count is None:
         return None

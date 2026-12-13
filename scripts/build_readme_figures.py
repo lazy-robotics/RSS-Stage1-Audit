@@ -71,11 +71,11 @@ def build_hero_summary(zh: bool) -> Path:
     ax.axis("off")
 
     # Top header bar
-    ax.text(0.024, 0.915, t("RSS-Stage1-Audit v0.3：RSS 2027 Stage 1 核心特性一览",
-                            "RSS-Stage1-Audit v0.3: RSS 2027 Stage 1 At-a-Glance"),
+    ax.text(0.024, 0.915, t("RSS-Stage1-Audit v0.4：RSS 2027 Stage 1 核心特性一览",
+                            "RSS-Stage1-Audit v0.4: RSS 2027 Stage 1 At-a-Glance"),
             fontsize=18, fontweight="bold", color=INK, family=font, va="center")
-    ax.text(0.976, 0.915, t("全盲同赛道 Plackett-Luce · 3× 多样本委员会 · 零未校准 P(Accept)",
-                            "Blind Same-Track Plackett-Luce  ·  3x Multi-Sample Panel  ·  No Uncalibrated P(Accept)"),
+    ax.text(0.976, 0.915, t("5 页对称盲排 · 全流程看图 · 3× 多样本委员会 · 零未校准 P(Accept)",
+                            "5p Symmetric Blind Ranking  ·  Cohort Vision  ·  3x Panel  ·  No P(Accept)"),
             fontsize=10.5, color=MUTED, family=font, ha="right", va="center")
 
     # Three cards
@@ -209,8 +209,8 @@ def build_hero_summary(zh: bool) -> Path:
                 family=font, va="center", zorder=4)
 
     ax.text(x2 + 0.018, y2 + 0.045,
-            t("87 项离线单元测试全通过 · 纯 MIT/BSD/Apache-2.0 依赖",
-              "87 offline tests passing  ·  100% MIT / BSD / Apache-2.0 stack"),
+            t("95 项离线单元测试全通过 · 纯 MIT/BSD/Apache-2.0 依赖",
+              "95 offline tests passing  ·  100% MIT / BSD / Apache-2.0 stack"),
             fontsize=8.3, color=MUTED, family=font, va="center", zorder=4)
 
     out = FIG_DIR / ("hero_summary_zh.png" if zh else "hero_summary.png")
@@ -261,7 +261,7 @@ def build_workflow_overview(zh: bool) -> Path:
             color=INK, family=font, zorder=7)
     ax.text(c1, 0.26, t("1. 同赛道池 & 视觉", "1. Same-Track\n& PDF Vision"), ha="center", va="top",
             fontsize=12.5, fontweight="bold", color=INK, family=font)
-    ax.text(c1, 0.135, t("过滤异赛道 · 算术体检\npypdfium2 渲染前 6 页", "Strict same-track filter\nArithmetic + 6p PNGs"),
+    ax.text(c1, 0.135, t("5 页对称截断 · 零 AI 重写\n盲审去标头 5 页拼图", "5p symmetric peer cap\nRedacted 5p contact sheets"),
             ha="center", va="top", fontsize=8.5, color=MUTED, family=font)
 
     # --- STEP 2: 3x First-Principles Advocate & Skeptic ---

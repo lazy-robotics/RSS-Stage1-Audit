@@ -2,6 +2,7 @@
 
 import json
 import socket
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -10,6 +11,7 @@ from matplotlib.figure import Figure
 from pypdf import PdfReader
 
 from rss_stage1_audit import cli
+import rss_stage1_audit.comparison.pairwise as pairwise_mod
 from rss_stage1_audit.comparison.pairwise import run_bidirectional_pairwise
 from rss_stage1_audit.evidence.blind import BlindedDocument
 from rss_stage1_audit.evidence.extract import build_evidence_pack
@@ -76,9 +78,11 @@ class MockProvider(BaseProvider):
         self.model, self.images, self.score, self.chair_score = model, images, score, chair_score
         self.responses = iter(responses) if responses is not None else None
         self.prompts = []
+        self.image_calls = []
 
     def complete(self, prompt, image_paths=()):
         self.prompts.append(prompt)
+        self.image_calls.append(tuple(image_paths))
         if self.responses is not None:
             raw = next(self.responses)
         elif "Blind multi-paper listwise ranking" in prompt:
@@ -457,3 +461,154 @@ def test_multi_sample_charter_selects_highest_risk_coverage(draft):
     assert len(review.extension_charter) == 3
     assert "Add extra seeds" in review.extension_charter[0].scientific_risk
     assert any("Charter candidates synthesized: 2/3 valid" in n for n in review.audit.notes)
+
+
+def _write_multipage_pdf(path: Path, page_texts: list[str]) -> None:
+    with PdfPages(path) as pdf:
+        for text in page_texts:
+            figure = Figure(figsize=(10, 6))
+            figure.text(0.03, 0.55, text, fontsize=9, va="center")
+            pdf.savefig(figure)
+            figure.clear()
+
+
+def test_peer_max_pages_truncates_9page_peer_and_zero_disables(tmp_path):
+    cand_pdf = tmp_path / "candidate.pdf"
+    _write_multipage_pdf(
+        cand_pdf,
+        [
+            BODY + "\nWe propose Candidate marker. Page 1 overview.",
+            "Method details for candidate visuomotor policy. Page 2 details.",
+            "Preliminary results and 7-week extension plan. Page 3 details.",
+        ],
+    )
+    peer_dir = tmp_path / "peers"
+    peer_dir.mkdir()
+    peer_pages = [
+        BODY + f"\nWe propose Peer marker. PEER_PAGE_{i}_CONTENT."
+        for i in range(1, 6)
+    ] + [
+        (
+            f"We hypothesize PEER_PAGE_{i}_LEAK_SENTINEL improves manipulation.\n"
+            f"Preliminary results confirm PEER_PAGE_{i}_LEAK_SENTINEL on extra tasks."
+        )
+        for i in range(6, 10)
+    ]
+    _write_multipage_pdf(peer_dir / "long_peer.pdf", peer_pages)
+
+    with pytest.raises(ValueError):
+        run_stage1_audit(cand_pdf, MockProvider(), refs_dir=peer_dir, peer_max_pages=-1)
+
+    ranker_trunc, judge_trunc = MockProvider("rank-trunc"), MockProvider("judge-trunc")
+    review_trunc = run_stage1_audit(
+        cand_pdf, MockProvider("base"), refs_dir=peer_dir,
+        views=("extractive", "full"), listwise_perms=1, peer_max_pages=5,
+        listwise_provider=ranker_trunc, pairwise_provider=judge_trunc, workers=1,
+    )
+    assert ranker_trunc.prompts and judge_trunc.prompts
+    assert all("PEER_PAGE_7_LEAK_SENTINEL" not in p for p in ranker_trunc.prompts)
+    assert all("PEER_PAGE_7_LEAK_SENTINEL" not in p for p in judge_trunc.prompts)
+    assert any("PEER_PAGE_1_CONTENT" in p for p in ranker_trunc.prompts)
+    assert any("PEER_PAGE_1_CONTENT" in p for p in judge_trunc.prompts)
+    assert (
+        "Peer Stage 1 normalization: capped at 5 content pages (deterministic, zero LLM rewriting)."
+        in review_trunc.audit.notes
+    )
+
+    ranker_full, judge_full = MockProvider("rank-full"), MockProvider("judge-full")
+    review_full = run_stage1_audit(
+        cand_pdf, MockProvider("base"), refs_dir=peer_dir,
+        views=("extractive", "full"), listwise_perms=1, peer_max_pages=0,
+        listwise_provider=ranker_full, pairwise_provider=judge_full, workers=1,
+    )
+    assert any("PEER_PAGE_7_LEAK_SENTINEL" in p for p in ranker_full.prompts)
+    assert any("PEER_PAGE_7_LEAK_SENTINEL" in p for p in judge_full.prompts)
+    assert not any("Peer Stage 1 normalization:" in n for n in review_full.audit.notes)
+
+
+def test_vision_cohort_end_to_end_and_cli_flags(tmp_path):
+    cand_pdf = tmp_path / "candidate.pdf"
+    _write_multipage_pdf(
+        cand_pdf,
+        [
+            BODY + "\nWe propose Candidate marker. Visual setup diagram.",
+            "Preliminary signal plot and error bars for candidate proposal.",
+        ],
+    )
+    peer_dir = tmp_path / "peers"
+    peer_dir.mkdir()
+    peer_pdf = peer_dir / "peer_policy.pdf"
+    _write_multipage_pdf(
+        peer_pdf,
+        [BODY + f"\nWe propose Peer marker. Content page {i}." for i in range(1, 7)],
+    )
+
+    ranker = MockProvider("rank-vlm")
+    judge = MockProvider("judge-vlm")
+    cache = ContentAddressedCache(tmp_path / "cache")
+    with patch.object(
+        pairwise_mod,
+        "render_blind_contact_sheet",
+        wraps=pairwise_mod.render_blind_contact_sheet,
+    ) as pairwise_sheet_spy:
+        review = run_stage1_audit(
+            cand_pdf, MockProvider("base"), refs_dir=peer_dir,
+            listwise_perms=2, peer_max_pages=5, vision_cohort=True,
+            listwise_provider=ranker, pairwise_provider=judge,
+            cache=cache, workers=2,
+        )
+
+    assert len(ranker.image_calls) == 4
+    for imgs in ranker.image_calls:
+        assert len(imgs) == 2
+        assert all(p.is_file() and p.stat().st_size > 0 for p in imgs)
+        assert all(p.parent == cache.cache_dir / "blind_contact_sheets" for p in imgs)
+
+    assert len(judge.image_calls) == 2
+    ab_imgs, ba_imgs = judge.image_calls
+    assert len(ab_imgs) == 2 and len(ba_imgs) == 2
+    assert all(p.is_file() and p.stat().st_size > 0 for p in (*ab_imgs, *ba_imgs))
+    assert ab_imgs[0] != ba_imgs[0] and ab_imgs[1] != ba_imgs[1]
+    assert [
+        (Path(call.args[0]), call.kwargs["label"], call.kwargs["max_content_pages"])
+        for call in pairwise_sheet_spy.call_args_list
+    ] == [
+        (cand_pdf, "Paper A", 5),
+        (peer_pdf, "Paper B", 5),
+        (peer_pdf, "Paper A", 5),
+        (cand_pdf, "Paper B", 5),
+    ]
+    assert review.audit.images_delivered_by_model["rank-vlm"] is True
+    assert review.audit.images_delivered_by_model["judge-vlm"] is True
+    assert review.audit.images_delivered_by_model["base"] is False
+    assert (
+        "Multimodal blind cohort vision enabled (symmetric <=5-content-page redacted contact sheets)."
+        in review.audit.notes
+    )
+
+    parsed = cli._parser().parse_args([
+        "audit", str(cand_pdf), "--refs-dir", str(peer_dir),
+        "--vision-cohort", "--peer-max-pages", "5",
+    ])
+    assert parsed.vision_cohort is True and parsed.peer_max_pages == 5
+
+    cli_provider = MockProvider("cli-vlm")
+    out_prefix = tmp_path / "cli_out" / "cohort_vision"
+    with patch.object(cli, "create_provider", return_value=cli_provider):
+        assert cli.main([
+            "audit", str(cand_pdf), "--refs-dir", str(peer_dir),
+            "--vision-cohort", "--peer-max-pages", "5",
+            "--runs", "1", "--chair-runs", "1", "--charter-runs", "1", "--listwise-perms", "1",
+            "--out", str(out_prefix), "--lang", "en",
+        ]) == 0
+    assert all(out_prefix.with_suffix(ext).is_file() for ext in (".json", ".md", ".pdf"))
+    loaded = Stage1Review.model_validate_json(out_prefix.with_suffix(".json").read_bytes())
+    assert loaded.audit.images_delivered_by_model["cli-vlm"] is True
+    assert (
+        "Multimodal blind cohort vision enabled (symmetric <=5-content-page redacted contact sheets)."
+        in loaded.audit.notes
+    )
+    assert (
+        "Peer Stage 1 normalization: capped at 5 content pages (deterministic, zero LLM rewriting)."
+        in loaded.audit.notes
+    )

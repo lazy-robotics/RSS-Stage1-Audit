@@ -10,7 +10,10 @@ from .comparison.listwise import run_dual_axis_listwise, select_stage_c_anchors
 from .comparison.pairwise import run_bidirectional_pairwise
 from .evidence.blind import blind_document
 from .evidence.extract import build_evidence_pack
-from .ingestion.pdf import check_stage1_page_budget, load_document, run_deterministic_arithmetic_checks
+from .ingestion.pdf import (
+    check_stage1_page_budget, load_document, run_deterministic_arithmetic_checks,
+    truncate_to_stage1_content_pages,
+)
 from .ingestion.render import render_pdf_pages
 from .ingestion.rss_fetch import fetch_rss_peers
 from .protocol import ExecutionMode
@@ -32,14 +35,21 @@ def run_stage1_audit(
     pairwise_provider: BaseProvider | None = None, listwise_provider: BaseProvider | None = None,
     panel_providers: Sequence[BaseProvider] = (), runs: int = 1, chair_runs: int = 1,
     charter_runs: int = 1, listwise_perms: int = 0, pairwise_anchors: int = 0,
+    peer_max_pages: int = 5, vision_cohort: bool = False,
     auto_fetch_rss: Sequence[int] = (), rss_cache_dir: str | Path | None = None,
     send_images: bool = False, max_image_pages: int = 6,
     workers: int = 4, cache: ContentAddressedCache | None = None, constraints_note: str = "",
 ) -> Stage1Review:
     if views not in (("extractive",), ("full",), ("extractive", "full")):
         raise ValueError("Use extractive, full or extractive full")
-    if k < 0 or workers < 1 or runs < 1 or chair_runs < 1 or charter_runs < 1 or listwise_perms < 0 or pairwise_anchors < 0:
-        raise ValueError("k/listwise_perms/pairwise_anchors must be nonnegative and workers/runs/chair_runs/charter_runs positive")
+    if (
+        k < 0 or workers < 1 or runs < 1 or chair_runs < 1 or charter_runs < 1
+        or listwise_perms < 0 or pairwise_anchors < 0 or peer_max_pages < 0
+    ):
+        raise ValueError(
+            "k/listwise_perms/pairwise_anchors/peer_max_pages must be nonnegative "
+            "and workers/runs/chair_runs/charter_runs positive"
+        )
     source = load_document(draft_path)
     doc = blind_document(source)
     if not doc.extraction_valid or not doc.blinding_passed:
@@ -83,6 +93,7 @@ def run_stage1_audit(
         notes.append(f"Auto-fetched RSS {list(auto_fetch_rss)} candidate PDFs: {len(fetched)} in {rss_dir}.")
         peer_paths.extend(fetched)
 
+    source_paths_by_id: dict[str, Path] = {doc.doc_id: Path(source.source_path)}
     cohort: CohortSelection | None = None
     if refs_dir is not None or auto_fetch_rss:
         seen_paths: set[Path] = set()
@@ -92,14 +103,25 @@ def run_stage1_audit(
             if resolved in seen_paths:
                 continue
             seen_paths.add(resolved)
-            peer = blind_document(load_document(path, doc_id=path.name))
+            loaded_peer = load_document(path, doc_id=path.name)
+            if peer_max_pages > 0:
+                loaded_peer = truncate_to_stage1_content_pages(
+                    loaded_peer, max_content_pages=peer_max_pages,
+                )
+            peer = blind_document(loaded_peer)
             if peer.extraction_valid and not peer.blinding_passed:
                 warnings.append(f"Excluded {path.name} after failed blinding.")
                 continue
+            source_paths_by_id[peer.doc_id] = Path(loaded_peer.source_path)
             peers.append(peer)
         cohort = select_and_audit_cohort(doc, profile, peers, k=k, strict_same_track=strict_same_track)
         notes.append(f"Cohort: {cohort.audit.k_peers} selected, {len(cohort.adjacent_peers)} adjacent, "
                      f"{len(cohort.excluded)} excluded. Tier: {cohort.audit.cohort_tier}.")
+        if peer_max_pages > 0:
+            notes.append(
+                f"Peer Stage 1 normalization: capped at {peer_max_pages} content pages "
+                "(deterministic, zero LLM rewriting)."
+            )
         if not strict_same_track:
             warnings.append("Cross-track selection enabled.")
         if not cohort.selected_peers:
@@ -149,6 +171,19 @@ def run_stage1_audit(
     cohort_evidence: dict[str, object] | None = None
     if cohort and cohort.selected_peers:
         primary_view = views[0]
+        cohort_sources: dict[str, Path] | None = None
+        cohort_sheet_dir: Path | None = None
+        cohort_max_pages = peer_max_pages or 5
+        if vision_cohort:
+            cohort_sources = source_paths_by_id
+            cohort_sheet_dir = (
+                (cache.cache_dir / "blind_contact_sheets")
+                if cache
+                else (Path(source.source_path).parent / ".rss_stage1_audit_cohort_sheets")
+            )
+            notes.append(
+                "Multimodal blind cohort vision enabled (symmetric <=5-content-page redacted contact sheets)."
+            )
         peer_packs_by_view = {
             view: [
                 (build_evidence_pack(peer.doc, view), peer.doc.title, peer.profile.primary_type.value)
@@ -162,6 +197,8 @@ def run_stage1_audit(
             listwise_summary = run_dual_axis_listwise(
                 packs[primary_view], peer_packs_by_view[primary_view], ranker,
                 cohort_tier=cohort.audit.cohort_tier, permutations=listwise_perms, workers=workers,
+                paper_sources=cohort_sources, vision_sheet_dir=cohort_sheet_dir,
+                max_content_pages=cohort_max_pages,
             )
             if pairwise_anchors > 0 and len(cohort.selected_peers) > pairwise_anchors:
                 anchor_ids = select_stage_c_anchors(listwise_summary, doc.doc_id, n_anchors=pairwise_anchors)
@@ -178,6 +215,8 @@ def run_stage1_audit(
             comparisons[view] = run_bidirectional_pairwise(
                 pack, duel_peers, judge, cohort_tier=cohort.audit.cohort_tier,
                 workers=workers, selected_anchors=anchor_ids,
+                paper_sources=cohort_sources, vision_sheet_dir=cohort_sheet_dir,
+                max_content_pages=cohort_max_pages,
             )
 
         cohort_evidence = {

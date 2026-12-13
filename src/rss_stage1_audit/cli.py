@@ -85,6 +85,10 @@ def _parser() -> argparse.ArgumentParser:
     audit.add_argument("--vision", action="store_true",
                        help="Render PDF pages via pypdfium2 and pass images to role reviewers")
     audit.add_argument("--max-image-pages", type=int, default=6)
+    audit.add_argument("--peer-max-pages", type=int, default=5,
+                       help="Truncate peer PDFs to N content pages for Stage 1 symmetry (0 disables)")
+    audit.add_argument("--vision-cohort", action="store_true",
+                       help="Attach blinded <=5-page visual contact sheets to Stage B listwise and Stage C pairwise comparisons")
     audit.add_argument("--workers", type=int, default=4)
     audit.add_argument("--cache", type=Path, help="Opt-in local response cache directory")
     audit.add_argument("--constraints", default="", help="Resource limits for the charter")
@@ -149,7 +153,9 @@ def main(argv: list[str] | None = None) -> int:
                 pairwise_provider=override(args.pairwise_model), listwise_provider=override(args.listwise_model),
                 panel_providers=[create_provider(spec) for spec in (args.panel_models or ())],
                 runs=args.runs, chair_runs=args.chair_runs, charter_runs=args.charter_runs,
-                listwise_perms=args.listwise_perms, pairwise_anchors=args.pairwise_anchors, auto_fetch_rss=tuple(args.auto_fetch_rss or ()),
+                listwise_perms=args.listwise_perms, pairwise_anchors=args.pairwise_anchors,
+                peer_max_pages=args.peer_max_pages, vision_cohort=args.vision_cohort,
+                auto_fetch_rss=tuple(args.auto_fetch_rss or ()),
                 rss_cache_dir=args.rss_cache_dir,
                 send_images=args.vision, max_image_pages=args.max_image_pages,
                 workers=args.workers, cache=ContentAddressedCache(args.cache) if args.cache else None,

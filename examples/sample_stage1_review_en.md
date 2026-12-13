@@ -238,6 +238,6 @@ Outcomes are candidate-relative. The candidate is A in A/B and B in B/A. Swap co
 - None
 
 **Notes**
-- Synthetic anonymized example generated via RSS-Stage1-Audit v0.3.0.
+- Synthetic anonymized example generated via RSS-Stage1-Audit v0.4.0.
 - Role evidence: full, 24000/24000 characters.
 - Multimodal PDF page images rendered: 6.

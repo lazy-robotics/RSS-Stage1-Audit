@@ -3,13 +3,16 @@
 import math
 import random
 import secrets
+import threading
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from itertools import combinations
+from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..ingestion.render import render_blind_contact_sheet
 from ..providers import BaseProvider
 from ..providers.cache import ContentAddressedCache
 from ..review._requests import RULES, ReviewClient, client, evidence
@@ -18,17 +21,25 @@ from .pairwise import PeerPack
 
 AxisKey = Literal["value_of_hypothesis", "feasibility_of_conclusion"]
 
+_SYMMETRY_GUARD = (
+    "Stage-1-vs-Full-Paper Symmetry Guard: All papers in the blind cohort are deterministically "
+    "normalized to the same 5-content-page Stage 1 window (zero LLM rewriting). Judge hypothesis "
+    "value, physical/mathematical soundness, causal identifiability, and 7-week tractability rather "
+    "than camera-ready polish or finished multi-robot deployment volume."
+)
+
 _AXIS_FOCUS: dict[AxisKey, str] = {
     "value_of_hypothesis": (
         "Rank ONLY by Value of Hypothesis (scientific significance, conceptual originality, "
-        "and potential for broad robotics community impact if confirmed or decisively falsified). "
-        "Do NOT prefer longer camera-ready papers over 5-page Stage 1 proposals."
+        "physical/mathematical soundness, and potential for broad robotics community impact if "
+        "confirmed or decisively falsified). "
+        f"{_SYMMETRY_GUARD}"
     ),
     "feasibility_of_conclusion": (
-        "Rank ONLY by Feasibility of Conclusion within a ~7-week Stage 2 window (soundness, "
-        "preliminary signal, and decisive testability/falsifiability without blocking flaws). "
-        "Do NOT penalize a Stage 1 proposal for having preliminary experiments instead of finished "
-        "multi-robot validation."
+        "Rank ONLY by Feasibility of Conclusion within a ~7-week Stage 2 window (physical/"
+        "mathematical soundness, causal identifiability, preliminary signal, and decisive "
+        "testability/falsifiability without blocking flaws). "
+        f"{_SYMMETRY_GUARD}"
     ),
 }
 
@@ -255,6 +266,9 @@ def run_dual_axis_listwise(
     workers: int = 4,
     seed: int | None = 2027,
     cache: ContentAddressedCache | None = None,
+    paper_sources: dict[str, Path] | None = None,
+    vision_sheet_dir: Path | None = None,
+    max_content_pages: int = 5,
 ) -> ListwiseSummary:
     """Rank candidate + same-track peers blindly across P random permutations per official axis."""
     if permutations < 1:
@@ -266,6 +280,7 @@ def run_dual_axis_listwise(
     paper_ids = [pack.paper_id for pack in all_packs]
     texts = {pack.paper_id: evidence(pack) for pack in all_packs}
     transport = client(provider, cache)
+    render_lock = threading.Lock()
 
     jobs: list[tuple[AxisKey, int]] = [
         (axis, perm)
@@ -293,6 +308,24 @@ def run_dual_axis_listwise(
                 raise ValueError("Ranking must be an exact permutation of all blind paper labels")
             return [label_to_id[lbl] for lbl in parsed.ranking]
 
+        perm_images: tuple[Path, ...] = ()
+        attached_labels: list[str] = []
+        if paper_sources is not None and vision_sheet_dir is not None:
+            sheets: list[Path] = []
+            with render_lock:
+                for label, pid in zip(labels, shuffled, strict=True):
+                    source_path = paper_sources.get(pid)
+                    if source_path is None:
+                        continue
+                    sheet = render_blind_contact_sheet(
+                        source_path, vision_sheet_dir,
+                        max_content_pages=max_content_pages, label=label,
+                    )
+                    if sheet is not None:
+                        sheets.append(sheet)
+                        attached_labels.append(label)
+            perm_images = tuple(sheets)
+
         instructions = (
             f"Blind multi-paper listwise ranking ({axis}, permutation {perm}/{permutations}).\n"
             f"{RULES}\n"
@@ -300,10 +333,22 @@ def run_dual_axis_listwise(
             f"Rank ALL {len(labels)} papers from strongest (index 0) to weakest (index {len(labels)-1}).\n"
             f"Return JSON with exact keys: ranking (exact permutation of {labels}) and rationale (concise summary)."
         )
+        if perm_images:
+            if len(attached_labels) == len(labels):
+                mapping_note = f"{labels[0]}..{labels[-1]} in exact order"
+            else:
+                mapping_note = ", ".join(attached_labels)
+            instructions += (
+                f"\nAttached blinded contact-sheet images correspond 1-to-1 with {mapping_note}. "
+                "Judge visual evidence (architecture diagrams, hardware setups, plots, error bars) "
+                "symmetrically alongside the text."
+            )
         body = "\n\n".join(
             f"=== {label} ===\n{texts[pid]}" for label, pid in zip(labels, shuffled, strict=True)
         )
-        order, _ = transport.ask(f"listwise:{axis}:p{perm}", instructions, body, validate_perm)
+        order, _ = transport.ask(
+            f"listwise:{axis}:p{perm}", instructions, body, validate_perm, image_paths=perm_images,
+        )
         return axis, order
 
     with ThreadPoolExecutor(max_workers=workers) as pool:

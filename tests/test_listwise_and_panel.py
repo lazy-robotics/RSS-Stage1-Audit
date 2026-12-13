@@ -2,12 +2,16 @@
 
 import json
 import math
+from pathlib import Path
 
 import pytest
 
+import rss_stage1_audit.comparison.listwise as listwise_mod
+import rss_stage1_audit.comparison.pairwise as pairwise_mod
 from rss_stage1_audit.comparison.listwise import (
     fit_plackett_luce, run_dual_axis_listwise, select_stage_c_anchors,
 )
+from rss_stage1_audit.comparison.pairwise import run_bidirectional_pairwise
 from rss_stage1_audit.evidence.blind import BlindedDocument
 from rss_stage1_audit.evidence.extract import build_evidence_pack
 from rss_stage1_audit.protocol import ExecutionMode
@@ -31,12 +35,14 @@ class _DeterministicRanker(BaseProvider):
         self.fail_first = fail_first
         self.calls = 0
         self.prompts: list[str] = []
+        self.image_calls: list[tuple[Path, ...]] = []
 
     def complete(self, prompt: str, image_paths=()):
         self.calls += 1
         self.prompts.append(prompt)
+        self.image_calls.append(tuple(image_paths))
         if self.fail_first and self.calls == 1:
-            return ProviderResponse('{"ranking": ["Paper_01"], "rationale": "short"}', self.model, self.execution_mode, False)
+            return ProviderResponse('{"ranking": ["Paper_01"], "rationale": "short"}', self.model, self.execution_mode, bool(image_paths))
         # Extract blind label -> tag strength from the body so ranking is order-invariant.
         sections = prompt.split("=== Paper_")[1:]
         scored = []
@@ -56,7 +62,7 @@ class _DeterministicRanker(BaseProvider):
         ranking = [lbl for _, lbl in scored]
         return ProviderResponse(
             json.dumps({"ranking": ranking, "rationale": "Ranked by scientific value."}),
-            self.model, self.execution_mode, False,
+            self.model, self.execution_mode, bool(image_paths),
         )
 
 
@@ -267,3 +273,119 @@ def test_select_stage_c_anchors_boundary_neighbors_stratified_and_edges():
     # Zero valid permutations (both peer_order_by_pl and borda_order empty).
     empty_lw = _make_listwise([], mean_rank=None, borda_order=[])
     assert select_stage_c_anchors(empty_lw, "cand", n_anchors=3) == []
+
+
+def test_dual_axis_listwise_contact_sheets_alignment_and_symmetry_guard(tmp_path, monkeypatch):
+    cand = build_evidence_pack(_doc("cand", "CANDIDATE_SECOND"), "extractive")
+    peers = [
+        (build_evidence_pack(_doc("p1", "ALPHA_BEST"), "extractive"), "Alpha", "learned_policy"),
+        (build_evidence_pack(_doc("p2", "GAMMA_THIRD"), "extractive"), "Gamma", "learned_policy"),
+        (build_evidence_pack(_doc("p3", "DELTA_FOURTH"), "extractive"), "Delta", "learned_policy"),
+    ]
+    recorded: list[tuple[str, int, str | None]] = []
+
+    def fake_sheet(source_path, out_dir, *, max_content_pages=5, label=None, dpi=95):
+        src = Path(source_path)
+        recorded.append((src.name, max_content_pages, label))
+        if src.suffix.lower() != ".pdf":
+            return None
+        out = Path(out_dir) / f"{src.stem}_{label}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(f"sheet:{src.stem}:{label}".encode("utf-8"))
+        return out
+
+    monkeypatch.setattr(listwise_mod, "render_blind_contact_sheet", fake_sheet)
+    sources = {pid: tmp_path / f"{pid}.pdf" for pid in ("cand", "p1", "p2", "p3")}
+    provider = _DeterministicRanker()
+    summary = run_dual_axis_listwise(
+        cand, peers, provider, cohort_tier="pairwise_only", permutations=2, workers=2,
+        paper_sources=sources, vision_sheet_dir=tmp_path / "sheets", max_content_pages=5,
+    )
+    assert summary.hypothesis.valid_permutations == 2
+    assert len(provider.image_calls) == 4
+    tag_to_pid = {
+        "ALPHA_BEST": "p1",
+        "CANDIDATE_SECOND": "cand",
+        "GAMMA_THIRD": "p2",
+        "DELTA_FOURTH": "p3",
+    }
+    for prompt, imgs in zip(provider.prompts, provider.image_calls, strict=True):
+        assert "Stage-1-vs-Full-Paper Symmetry Guard" in prompt
+        assert "5-content-page" in prompt
+        assert "Paper_01..Paper_04" in prompt
+        assert len(imgs) == 4
+        sections = prompt.split("=== Paper_")[1:]
+        expected_names = []
+        for idx, sec in enumerate(sections, start=1):
+            pid = next(v for tag, v in tag_to_pid.items() if tag in sec)
+            expected_names.append(f"{pid}_Paper_{idx:02d}.png")
+        assert [p.name for p in imgs] == expected_names
+    assert all(pages == 5 for _, pages, _ in recorded)
+
+    # Mixed PDF + Markdown cohort skips None sheets and labels only attached images.
+    mixed_sources = dict(sources, p3=tmp_path / "p3.md")
+    mixed_provider = _DeterministicRanker()
+    run_dual_axis_listwise(
+        cand, peers, mixed_provider, cohort_tier="pairwise_only", permutations=1, workers=1,
+        paper_sources=mixed_sources, vision_sheet_dir=tmp_path / "sheets_mixed", max_content_pages=5,
+    )
+    assert all(len(imgs) == 3 for imgs in mixed_provider.image_calls)
+    assert all("Paper_01..Paper_04" not in prompt for prompt in mixed_provider.prompts)
+
+
+class _SwapRecorder(BaseProvider):
+    execution_mode = ExecutionMode.LOCAL_OFFLINE
+    model = "swap-judge"
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, tuple[Path, ...]]] = []
+
+    def complete(self, prompt: str, image_paths=()):
+        self.calls.append((prompt, tuple(image_paths)))
+        order_a_cand = prompt.index("CANDIDATE_SECOND") < prompt.index("ALPHA_BEST")
+        verdict = "A_STRONGER" if order_a_cand else "B_STRONGER"
+        return ProviderResponse(
+            json.dumps({
+                "hypothesis_outcome": verdict,
+                "feasibility_outcome": "EQUIVALENT",
+                "summary": "Compared symmetrically across text and contact sheets.",
+            }),
+            self.model, self.execution_mode, bool(image_paths),
+        )
+
+
+def test_pairwise_symmetry_guard_and_swapped_contact_sheets(tmp_path, monkeypatch):
+    cand = build_evidence_pack(_doc("cand", "CANDIDATE_SECOND"), "extractive")
+    peer = (build_evidence_pack(_doc("p1", "ALPHA_BEST"), "extractive"), "Alpha", "learned_policy")
+    sheet_calls: list[tuple[str, int, str | None]] = []
+
+    def fake_sheet(source_path, out_dir, *, max_content_pages=5, label=None, dpi=95):
+        src = Path(source_path)
+        sheet_calls.append((src.name, max_content_pages, label))
+        safe_label = (label or "unlabeled").replace(" ", "_")
+        out = Path(out_dir) / f"{src.stem}_{safe_label}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(f"sheet:{src.stem}:{label}".encode("utf-8"))
+        return out
+
+    monkeypatch.setattr(pairwise_mod, "render_blind_contact_sheet", fake_sheet)
+    judge = _SwapRecorder()
+    summary = run_bidirectional_pairwise(
+        cand, [peer], judge, cohort_tier="pairwise_only", workers=1,
+        paper_sources={"cand": tmp_path / "cand.pdf", "p1": tmp_path / "p1.pdf"},
+        vision_sheet_dir=tmp_path / "duel_sheets", max_content_pages=5,
+    )
+    assert summary.hypothesis_stats.wins == 1 and summary.swap_flip_rate == 0.0
+    assert len(judge.calls) == 2
+    (ab_prompt, ab_imgs), (ba_prompt, ba_imgs) = judge.calls
+    assert "Stage-1-vs-Full-Paper Symmetry Guard" in ab_prompt
+    assert "Paper A (first image) and Paper B (second image)" in ab_prompt
+    assert "Paper A (first image) and Paper B (second image)" in ba_prompt
+    assert [p.name for p in ab_imgs] == ["cand_Paper_A.png", "p1_Paper_B.png"]
+    assert [p.name for p in ba_imgs] == ["p1_Paper_A.png", "cand_Paper_B.png"]
+    assert sheet_calls == [
+        ("cand.pdf", 5, "Paper A"),
+        ("p1.pdf", 5, "Paper B"),
+        ("p1.pdf", 5, "Paper A"),
+        ("cand.pdf", 5, "Paper B"),
+    ]
