@@ -209,8 +209,8 @@ def build_hero_summary(zh: bool) -> Path:
                 family=font, va="center", zorder=4)
 
     ax.text(x2 + 0.018, y2 + 0.045,
-            t("95 项离线单元测试全通过 · 纯 MIT/BSD/Apache-2.0 依赖",
-              "95 offline tests passing  ·  100% MIT / BSD / Apache-2.0 stack"),
+            t("97 项离线单元测试全通过 · 纯 MIT/BSD/Apache-2.0 依赖",
+              "97 offline tests passing  ·  100% MIT / BSD / Apache-2.0 stack"),
             fontsize=8.3, color=MUTED, family=font, va="center", zorder=4)
 
     out = FIG_DIR / ("hero_summary_zh.png" if zh else "hero_summary.png")
@@ -261,7 +261,7 @@ def build_workflow_overview(zh: bool) -> Path:
             color=INK, family=font, zorder=7)
     ax.text(c1, 0.26, t("1. 同赛道池 & 视觉", "1. Same-Track\n& PDF Vision"), ha="center", va="top",
             fontsize=12.5, fontweight="bold", color=INK, family=font)
-    ax.text(c1, 0.135, t("5 页对称截断 · 零 AI 重写\n盲审去标头 5 页拼图", "5p symmetric peer cap\nRedacted 5p contact sheets"),
+    ax.text(c1, 0.135, t("去附录语义对称 · 零重写\n精选 5 关键页去码拼图", "Backmatter strip · No rewrite\n5-key-page redacted sheets"),
             ha="center", va="top", fontsize=8.5, color=MUTED, family=font)
 
     # --- STEP 2: 3x First-Principles Advocate & Skeptic ---

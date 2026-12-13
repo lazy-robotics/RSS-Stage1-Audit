@@ -31,11 +31,12 @@ class _Vote(BaseModel):
 
 _PROMPT = f"""Bidirectional pairwise review. Judge A and B independently of order.
 {RULES}
-Stage-1-vs-Full-Paper Symmetry Guard: Both papers are deterministically normalized to the
-same 5-content-page Stage 1 window (zero LLM rewriting). Judge hypothesis value,
-physical/mathematical soundness, causal identifiability, and 7-week tractability rather
-than camera-ready polish or finished multi-robot deployment volume; never reward full-paper
-polish over a Stage 1 proposal with preliminary experiments.
+Stage-1-vs-Full-Paper Symmetry Guard: Both papers are symmetrically presented with
+backmatter stripped and fixed semantic-slot extractive budgets (zero LLM rewriting),
+preserving main-body experiments. Judge hypothesis value, physical/mathematical soundness,
+causal identifiability, and 7-week tractability rather than camera-ready polish or finished
+multi-robot deployment volume; never reward full-paper polish over a Stage 1 proposal with
+preliminary experiments.
 Return exactly hypothesis_outcome (Value of Hypothesis), feasibility_outcome
 (Feasibility of Conclusion) and summary (concise rationale for both axes, refer
 to A and B). For EACH verdict use exactly one of A_STRONGER, B_STRONGER,
@@ -72,6 +73,7 @@ def run_bidirectional_pairwise(
     paper_sources: dict[str, Path] | None = None,
     vision_sheet_dir: Path | None = None,
     max_content_pages: int = 5,
+    page_selection: Literal["representative", "leading"] = "representative",
 ) -> ComparisonSummary:
     """Flip rate is the fraction of peers with a substantive order conflict on either axis."""
     if any(pack.view != candidate_pack.view for pack, _, _ in peer_packs_with_meta):
@@ -101,6 +103,7 @@ def run_bidirectional_pairwise(
                         sheet = render_blind_contact_sheet(
                             source_path, vision_sheet_dir,
                             max_content_pages=max_content_pages, label=slot_label,
+                            page_selection=page_selection,
                         )
                         if sheet is not None:
                             sheets.append(sheet)

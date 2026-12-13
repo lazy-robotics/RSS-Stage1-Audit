@@ -284,7 +284,7 @@ def test_dual_axis_listwise_contact_sheets_alignment_and_symmetry_guard(tmp_path
     ]
     recorded: list[tuple[str, int, str | None]] = []
 
-    def fake_sheet(source_path, out_dir, *, max_content_pages=5, label=None, dpi=95):
+    def fake_sheet(source_path, out_dir, *, max_content_pages=5, label=None, dpi=95, page_selection="representative"):
         src = Path(source_path)
         recorded.append((src.name, max_content_pages, label))
         if src.suffix.lower() != ".pdf":
@@ -311,7 +311,7 @@ def test_dual_axis_listwise_contact_sheets_alignment_and_symmetry_guard(tmp_path
     }
     for prompt, imgs in zip(provider.prompts, provider.image_calls, strict=True):
         assert "Stage-1-vs-Full-Paper Symmetry Guard" in prompt
-        assert "5-content-page" in prompt
+        assert "semantic-slot extractive budgets" in prompt
         assert "Paper_01..Paper_04" in prompt
         assert len(imgs) == 4
         sections = prompt.split("=== Paper_")[1:]
@@ -359,7 +359,7 @@ def test_pairwise_symmetry_guard_and_swapped_contact_sheets(tmp_path, monkeypatc
     peer = (build_evidence_pack(_doc("p1", "ALPHA_BEST"), "extractive"), "Alpha", "learned_policy")
     sheet_calls: list[tuple[str, int, str | None]] = []
 
-    def fake_sheet(source_path, out_dir, *, max_content_pages=5, label=None, dpi=95):
+    def fake_sheet(source_path, out_dir, *, max_content_pages=5, label=None, dpi=95, page_selection="representative"):
         src = Path(source_path)
         sheet_calls.append((src.name, max_content_pages, label))
         safe_label = (label or "unlabeled").replace(" ", "_")

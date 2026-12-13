@@ -61,7 +61,6 @@ rss-stage1-audit run draft.pdf \
   --runs 3 --chair-runs 3 --charter-runs 3 \
   --refs-dir rss2026_peers \
   --k 10 \
-  --peer-max-pages 5 \
   --listwise-perms 3 \
   --pairwise-anchors 3 \
   --vision \
@@ -76,11 +75,11 @@ Key flags:
 - `--panel-models ...`: cross-check verdicts across a heterogeneous multi-model panel instead of relying on one vendor/checkpoint.
 - `--refs-dir rss2026_peers` (or `--auto-fetch-rss 2026`): build a same-track peer cohort automatically (use `--allow-cross-track` only when intentionally widening scope).
 - `--k 10`: select up to 10 closest same-track peers for blind dual-axis Plackett-Luce listwise ranking (Stage B) and dynamic anchor selection (Stage C).
-- `--peer-max-pages 5`: deterministically truncate full-length prior RSS peer PDFs to their first 5 content pages (excluding References and pages 6+, zero LLM rewriting) so 5+1 Stage 1 drafts compete on a symmetric page budget (`0` disables).
+- `--peer-max-pages 0` (default): strips peer backmatter (`References` / `Acknowledgements` / `Appendix`) while preserving full-paper Experiments (even on pages 6–8) under fixed semantic-slot extractive budgets (zero LLM rewriting); set `--peer-max-pages 5` only for opt-in strict leading-5-page sensitivity checks.
 - `--listwise-perms 3`: run 3 randomized blind listwise permutations per official axis (`value_of_hypothesis` and `feasibility_of_conclusion`) to fit Hunter's MM latent strength ($\hat{\theta}$, $\Delta_{\text{PL}}$, bootstrap 90% CI, normalized peer percentile, Kendall's $\tau$).
 - `--pairwise-anchors 3`: select 3 dynamic boundary + stratified anchors from Stage B for bidirectional `A/B + B/A` duels (`0` compares all selected peers), then pass Stage B + Stage C cohort evidence to Peer-Anchored Area Chair.
 - `--vision`: render up to 6 PDF pages via Apache-2.0 `pypdfium2` so multimodal models inspect figures, diagrams, and tables alongside text (recorded in `audit.images_delivered_by_model`).
-- `--vision-cohort`: extend blind visual inspection to Stage B Plackett-Luce and Stage C `A/B vs B/A` duels using symmetric `<=5`-content-page redacted contact sheets (dynamically masking Page 1 headers/affiliations/arXiv strips and normalizing Tile 6 to an identical blind badge card).
+- `--vision-cohort`: extend blind visual inspection to Stage B Plackett-Luce and Stage C `A/B vs B/A` duels using representative `<=5`-key-page redacted contact sheets (Page 1 Teaser + 2 richest Method pages + first 2 Experiments pages, masking headers/authors/footnotes/arXiv strips/page numbers and normalizing Tile 6 to an identical blind badge card).
 - `--lang zh` / `--lang en`: select Chinese (`zh`, default) or English (`en`) headings and narrative labels for the Markdown and PDF reports.
 - `--constraints "..."`: pass lab/hardware/compute limits into the 49-day Extension Charter planner.
 

@@ -238,6 +238,6 @@ view = `extractive` (摘录证据) · 对照分层: `small_cohort` · n_papers =
 - 无
 
 **备注**
-- Synthetic anonymized example generated via RSS-Stage1-Audit v0.4.0.
+- Synthetic anonymized example generated via RSS-Stage1-Audit v0.4.1.
 - Role evidence: full, 24000/24000 characters.
 - Multimodal PDF page images rendered: 6.

@@ -9,8 +9,9 @@ import re
 import threading
 from pathlib import Path
 from types import ModuleType
+from typing import Literal
 
-from .pdf import _find_references_heading
+from .pdf import _find_references_heading, select_representative_content_pages
 
 _REDACT_SLATE = (232, 237, 241)
 _BANNER_BG = (16, 43, 64)
@@ -213,18 +214,45 @@ def _detect_page1_header_cut(page, tp) -> float:
     return min(0.28, max(0.14, cut))
 
 
-def _redact_page_tile(tile, *, is_first_page: bool, page1_cut: float) -> None:
+_PAGE1_FOOTNOTE = re.compile(
+    r"(?:equal contribution|correspondence|corresponding author|preprint|arxiv|github\.io|@[\w.-]+\.\w+)",
+    re.I,
+)
+
+
+def _detect_page1_footnote_cut(page, tp) -> float:
+    """Return Page 1 bottom redaction start fraction, masking email/affiliation footnotes cleanly."""
+    _x0, y0, _x1, y1 = page.get_bbox()
+    page_h = y1 - y0
+    if page_h <= 0:
+        return 0.945
+    cut = 0.945
+    n_rects = tp.count_rects()
+    for idx in range(n_rects):
+        left, bottom, right, top = tp.get_rect(idx)
+        top_frac = (y1 - top) / page_h
+        if top_frac < 0.84:
+            continue
+        txt = tp.get_text_bounded(left, bottom, right, top).strip()
+        if txt and _PAGE1_FOOTNOTE.search(txt):
+            cut = min(cut, max(0.84, top_frac - 0.008))
+    return cut
+
+
+def _redact_page_tile(
+    tile, *, is_first_page: bool, page1_cut: float, page1_foot_cut: float = 0.945
+) -> None:
     from PIL import ImageDraw
 
     tile_w, tile_h = tile.size
     draw = ImageDraw.Draw(tile)
     if is_first_page:
         draw.rectangle([0, 0, tile_w, int(tile_h * page1_cut)], fill=_REDACT_SLATE)
-        draw.rectangle([0, int(tile_h * 0.955), tile_w, tile_h], fill=_REDACT_SLATE)
-        draw.rectangle([0, 0, int(tile_w * 0.042), tile_h], fill=_REDACT_SLATE)
+        draw.rectangle([0, int(tile_h * page1_foot_cut), tile_w, tile_h], fill=_REDACT_SLATE)
+        draw.rectangle([0, 0, int(tile_w * 0.056), tile_h], fill=_REDACT_SLATE)
     else:
         draw.rectangle([0, 0, tile_w, int(tile_h * 0.055)], fill=_REDACT_SLATE)
-        draw.rectangle([0, int(tile_h * 0.955), tile_w, tile_h], fill=_REDACT_SLATE)
+        draw.rectangle([0, int(tile_h * 0.950), tile_w, tile_h], fill=_REDACT_SLATE)
 
 
 def _draw_blind_info_panel(
@@ -237,6 +265,7 @@ def _draw_blind_info_panel(
     panel_label: str,
     max_content_pages: int,
     dpi: int,
+    page_selection: Literal["representative", "leading"] = "representative",
 ) -> None:
     draw.rectangle([x, y, x + tile_w - 1, y + tile_h - 1], fill=_REDACT_SLATE)
     accent_h = max(6, int(10 * dpi / 95))
@@ -247,7 +276,10 @@ def _draw_blind_info_panel(
     title_font = _fit_font(
         draw, panel_label, max_text_w, start_size=max(16, int(34 * dpi / 95)), bold=True
     )
-    sub_text = f"Stage 1 Symmetric View\n<= {max_content_pages} Content Pages\nHeaders & Refs Redacted"
+    if page_selection == "representative":
+        sub_text = f"Stage 1 Symmetric View\n<= {max_content_pages} Key Pages\nHeaders & Page Nos. Redacted"
+    else:
+        sub_text = f"Stage 1 Symmetric View\n<= {max_content_pages} Content Pages\nHeaders & Refs Redacted"
     sub_lines = sub_text.splitlines()
     longest_line = max(sub_lines, key=len)
     sub_font = _fit_font(
@@ -295,17 +327,22 @@ def render_blind_contact_sheet(
     max_content_pages: int = 5,
     label: str | None = None,
     dpi: int = 95,
+    page_selection: Literal["representative", "leading"] = "representative",
 ) -> Path | None:
     """Render a blinded symmetric Stage 1 contact sheet JPEG via pypdfium2 + Pillow.
 
-    Non-PDF inputs and ``max_content_pages < 1`` return ``None`` without importing ``pypdfium2``.
-    Cached non-empty JPEGs matching content hash, page cap, DPI, and label are reused.
+    When ``page_selection == "representative"`` (default), selects up to ``max_content_pages``
+    representative body pages (Page 1 teaser + richest method pages + main experiments pages,
+    stopping before References/Appendix) so full archival papers retain their Experiments without
+    length bias. When ``page_selection == "leading"``, renders only leading non-reference pages.
     """
     source = Path(source_path)
     if source.suffix.lower() != ".pdf" or max_content_pages < 1:
         return None
     if dpi < 1:
         raise ValueError("dpi must be positive")
+    if page_selection not in ("representative", "leading"):
+        raise ValueError(f"Unsupported page_selection: {page_selection}")
 
     pdfium = _import_pdfium()
     from PIL import Image, ImageDraw
@@ -314,10 +351,11 @@ def render_blind_contact_sheet(
     sha12 = hashlib.sha256(data).hexdigest()[:12]
     clean_label = label.strip() if label and label.strip() else None
     safe_label = _sanitize_label(clean_label)
+    sel_tag = "rep" if page_selection == "representative" else "lead"
 
     target_dir = Path(out_dir)
     target_dir.mkdir(parents=True, exist_ok=True)
-    out_path = target_dir / f"{sha12}_sheet_p{max_content_pages}_d{dpi}_{safe_label}.jpg"
+    out_path = target_dir / f"{sha12}_sheet_{sel_tag}_p{max_content_pages}_d{dpi}_{safe_label}.jpg"
     if out_path.is_file() and out_path.stat().st_size > 0:
         return out_path
 
@@ -338,32 +376,68 @@ def render_blind_contact_sheet(
     tiles: list[Image.Image] = []
     pdf = pdfium.PdfDocument(data)
     try:
-        if len(pdf) == 0:
+        total_pages = len(pdf)
+        if total_pages == 0:
             return None
-        page_limit = min(len(pdf), max_content_pages)
-        for idx in range(page_limit):
+
+        if page_selection == "representative":
+            page_texts: list[str] = []
+            for idx in range(total_pages):
+                page = pdf[idx]
+                tp = None
+                try:
+                    tp = page.get_textpage()
+                    page_texts.append(tp.get_text_range())
+                finally:
+                    if tp is not None:
+                        tp.close()
+                    page.close()
+            selected_indices = select_representative_content_pages(
+                page_texts, max_pages=max_content_pages
+            )
+        else:
+            selected_indices = []
+            for idx in range(min(total_pages, max_content_pages)):
+                page = pdf[idx]
+                tp = None
+                stop_after = False
+                try:
+                    tp = page.get_textpage()
+                    ref_hit = _find_references_heading(tp.get_text_range())
+                    if ref_hit is not None:
+                        _, starts_with_refs = ref_hit
+                        if starts_with_refs and idx > 0:
+                            break
+                        stop_after = True
+                    selected_indices.append(idx)
+                finally:
+                    if tp is not None:
+                        tp.close()
+                    page.close()
+                if stop_after:
+                    break
+
+        for idx in selected_indices:
             page = pdf[idx]
             tp = None
             bitmap = None
             raw_img = None
             rgb_img = None
-            stop_after = False
             try:
-                tp = page.get_textpage()
-                page_text = tp.get_text_range()
-                ref_hit = _find_references_heading(page_text)
-                if ref_hit is not None:
-                    _, starts_with_refs = ref_hit
-                    if starts_with_refs and idx > 0:
-                        break
-                    stop_after = True
-
-                page1_cut = _detect_page1_header_cut(page, tp) if idx == 0 else 0.0
+                if idx == 0:
+                    tp = page.get_textpage()
+                    page1_cut = _detect_page1_header_cut(page, tp)
+                    page1_foot_cut = _detect_page1_footnote_cut(page, tp)
+                else:
+                    page1_cut = 0.0
+                    page1_foot_cut = 0.945
                 bitmap = page.render(scale=scale)
                 raw_img = bitmap.to_pil()
                 rgb_img = raw_img.convert("RGB")
                 tile = rgb_img.resize((tile_w, tile_h), Image.Resampling.LANCZOS)
-                _redact_page_tile(tile, is_first_page=(idx == 0), page1_cut=page1_cut)
+                _redact_page_tile(
+                    tile, is_first_page=(idx == 0), page1_cut=page1_cut, page1_foot_cut=page1_foot_cut
+                )
                 tiles.append(tile)
             finally:
                 if rgb_img is not None and rgb_img is not raw_img:
@@ -375,8 +449,6 @@ def render_blind_contact_sheet(
                 if tp is not None:
                     tp.close()
                 page.close()
-            if stop_after:
-                break
     except BaseException:
         for tile in tiles:
             tile.close()
@@ -394,10 +466,11 @@ def render_blind_contact_sheet(
     try:
         draw = ImageDraw.Draw(canvas)
         draw.rectangle([0, 0, canvas_w - 1, banner_h - 1], fill=_BANNER_BG)
+        kind_txt = "Key Pages" if page_selection == "representative" else "Content Pages"
         banner_text = (
-            f"{clean_label}  |  Blinded Stage 1 Contact Sheet (<= {max_content_pages} Content Pages)"
+            f"{clean_label}  |  Blinded Stage 1 Contact Sheet (<= {max_content_pages} {kind_txt})"
             if clean_label
-            else f"Blinded Stage 1 Contact Sheet (<= {max_content_pages} Content Pages)"
+            else f"Blinded Stage 1 Contact Sheet (<= {max_content_pages} {kind_txt})"
         )
         banner_font = _fit_font(
             draw,
@@ -431,6 +504,7 @@ def render_blind_contact_sheet(
                     panel_label=panel_label,
                     max_content_pages=max_content_pages,
                     dpi=dpi,
+                    page_selection=page_selection,
                 )
             elif slot_idx < len(tiles):
                 canvas.paste(tiles[slot_idx], (x, y))

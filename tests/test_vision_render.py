@@ -19,6 +19,8 @@ from PIL import Image
 from rss_stage1_audit.ingestion.pdf import (
     LoadedDocument,
     load_document,
+    select_representative_content_pages,
+    strip_peer_backmatter,
     truncate_to_stage1_content_pages,
 )
 from rss_stage1_audit.ingestion.render import render_blind_contact_sheet, render_pdf_pages
@@ -487,3 +489,49 @@ def test_render_blind_contact_sheet_symmetric_tile6_and_early_ref_exclusion(
 
     shutil.rmtree(work_dir)
     assert not work_dir.exists()
+
+
+def test_strip_peer_backmatter_preserves_late_experiments(tmp_path: Path) -> None:
+    filler = "Synthetic dexterous manipulation method and control analysis. " * 4
+    pages = [
+        f"Page 1 Abstract and Introduction. {filler}",
+        f"Page 2 Related Work. {filler}",
+        f"Page 3 Method architecture Fig. 1. {filler}",
+        f"Page 4 Method equations Eq. (1). {filler}",
+        f"Page 5 Hardware design Fig. 2. {filler}",
+        f"Page 6 IV. HARDWARE EVALUATION\nTable I shows 92% real-world success. {filler}",
+        f"Page 7 Fig. 5 ablation plots and failure modes. {filler}",
+        "Acknowledgements\nWe thank funding grants.\nReferences\n[1] Author A, 2025.",
+        "Appendix A\nExtra supplementary proof tables and CAD drawings.",
+    ]
+    doc = _make_loaded_doc(tmp_path / "full_archival.pdf", pages)
+    stripped = strip_peer_backmatter(doc)
+    assert len(stripped.page_texts) == 7
+    assert "Table I shows 92% real-world success." in stripped.raw_text
+    assert "Acknowledgements" not in stripped.raw_text
+    assert "Appendix A" not in stripped.raw_text
+    assert stripped.page_count == 9
+
+
+def test_select_representative_content_pages_keeps_late_experiments_and_skips_backmatter() -> None:
+    pages = [
+        "Abstract\nIntro teaser Fig. 1.",
+        "II. Related Work prose only.",
+        "III. Method\nFig. 2 architecture, Fig. 3 kinematics, Eq. (1), Eq. (2).",
+        "III-B. Control\nTable I summary, Fig. 4 control loop.",
+        "III-C. Implementation details text.",
+        "IV. HARDWARE EVALUATION\nTable II benchmark results, Fig. 5 curves.",
+        "IV-B. Real-World Ablations\nFig. 6 rollouts.",
+        "V. Discussion and Limitations.",
+        "Conclusion.\nAcknowledgements\nWe thank X.\nReferences\n[1] Ref.",
+        "Appendix A\nExtra plots.",
+    ]
+    selected = select_representative_content_pages(pages, max_pages=5)
+    assert len(selected) == 5
+    assert selected[0] == 0
+    assert 5 in selected and 6 in selected
+    assert 8 not in selected and 9 not in selected
+    assert selected == sorted(selected)
+
+    short_pages = [f"Content page {i}" for i in range(1, 6)] + ["References\n[1] Ref."]
+    assert select_representative_content_pages(short_pages, max_pages=5) == [0, 1, 2, 3, 4]

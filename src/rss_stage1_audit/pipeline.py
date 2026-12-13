@@ -12,7 +12,7 @@ from .evidence.blind import blind_document
 from .evidence.extract import build_evidence_pack
 from .ingestion.pdf import (
     check_stage1_page_budget, load_document, run_deterministic_arithmetic_checks,
-    truncate_to_stage1_content_pages,
+    strip_peer_backmatter, truncate_to_stage1_content_pages,
 )
 from .ingestion.render import render_pdf_pages
 from .ingestion.rss_fetch import fetch_rss_peers
@@ -35,7 +35,7 @@ def run_stage1_audit(
     pairwise_provider: BaseProvider | None = None, listwise_provider: BaseProvider | None = None,
     panel_providers: Sequence[BaseProvider] = (), runs: int = 1, chair_runs: int = 1,
     charter_runs: int = 1, listwise_perms: int = 0, pairwise_anchors: int = 0,
-    peer_max_pages: int = 5, vision_cohort: bool = False,
+    peer_max_pages: int = 0, vision_cohort: bool = False,
     auto_fetch_rss: Sequence[int] = (), rss_cache_dir: str | Path | None = None,
     send_images: bool = False, max_image_pages: int = 6,
     workers: int = 4, cache: ContentAddressedCache | None = None, constraints_note: str = "",
@@ -108,6 +108,8 @@ def run_stage1_audit(
                 loaded_peer = truncate_to_stage1_content_pages(
                     loaded_peer, max_content_pages=peer_max_pages,
                 )
+            else:
+                loaded_peer = strip_peer_backmatter(loaded_peer)
             peer = blind_document(loaded_peer)
             if peer.extraction_valid and not peer.blinding_passed:
                 warnings.append(f"Excluded {path.name} after failed blinding.")
@@ -119,8 +121,17 @@ def run_stage1_audit(
                      f"{len(cohort.excluded)} excluded. Tier: {cohort.audit.cohort_tier}.")
         if peer_max_pages > 0:
             notes.append(
-                f"Peer Stage 1 normalization: capped at {peer_max_pages} content pages "
+                f"Peer Stage 1 normalization: strict leading {peer_max_pages}-page cap "
                 "(deterministic, zero LLM rewriting)."
+            )
+        else:
+            notes.append(
+                "Peer Stage 1 symmetry: backmatter stripped + fixed semantic-slot extractive parity "
+                "(zero LLM rewriting; full-paper Experiments preserved)."
+            )
+            notes.append(
+                "Feasibility reference note: against completed archival papers, Feasibility ranks reflect "
+                "current-stage vs. finished-paper gap; add Stage 1 or 4-6p workshop drafts for same-stage calibration."
             )
         if not strict_same_track:
             warnings.append("Cross-track selection enabled.")
@@ -174,6 +185,7 @@ def run_stage1_audit(
         cohort_sources: dict[str, Path] | None = None
         cohort_sheet_dir: Path | None = None
         cohort_max_pages = peer_max_pages or 5
+        cohort_page_selection = "leading" if peer_max_pages > 0 else "representative"
         if vision_cohort:
             cohort_sources = source_paths_by_id
             cohort_sheet_dir = (
@@ -182,7 +194,8 @@ def run_stage1_audit(
                 else (Path(source.source_path).parent / ".rss_stage1_audit_cohort_sheets")
             )
             notes.append(
-                "Multimodal blind cohort vision enabled (symmetric <=5-content-page redacted contact sheets)."
+                f"Multimodal blind cohort vision enabled ({cohort_page_selection} <={cohort_max_pages}-page "
+                "redacted contact sheets; headers and page numbers masked)."
             )
         peer_packs_by_view = {
             view: [
@@ -198,7 +211,7 @@ def run_stage1_audit(
                 packs[primary_view], peer_packs_by_view[primary_view], ranker,
                 cohort_tier=cohort.audit.cohort_tier, permutations=listwise_perms, workers=workers,
                 paper_sources=cohort_sources, vision_sheet_dir=cohort_sheet_dir,
-                max_content_pages=cohort_max_pages,
+                max_content_pages=cohort_max_pages, page_selection=cohort_page_selection,
             )
             if pairwise_anchors > 0 and len(cohort.selected_peers) > pairwise_anchors:
                 anchor_ids = select_stage_c_anchors(listwise_summary, doc.doc_id, n_anchors=pairwise_anchors)
@@ -216,7 +229,7 @@ def run_stage1_audit(
                 pack, duel_peers, judge, cohort_tier=cohort.audit.cohort_tier,
                 workers=workers, selected_anchors=anchor_ids,
                 paper_sources=cohort_sources, vision_sheet_dir=cohort_sheet_dir,
-                max_content_pages=cohort_max_pages,
+                max_content_pages=cohort_max_pages, page_selection=cohort_page_selection,
             )
 
         cohort_evidence = {

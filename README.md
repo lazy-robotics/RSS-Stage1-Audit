@@ -11,7 +11,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-1d4ed8.svg)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0d9488.svg)](LICENSE)
 [![Protocol: RSS 2027 Stage 1](https://img.shields.io/badge/RSS%202027-Stage%201%20%285%2B1p%20%C2%B7%201--4%20Two--Axis%29-007568.svg)](protocols/rss2027_stage1/rubric.yaml)
-[![Tests: 95 Passed](https://img.shields.io/badge/tests-95%20passed-15803d.svg)](tests/)
+[![Tests: 97 Passed](https://img.shields.io/badge/tests-97%20passed-15803d.svg)](tests/)
 [![Agent Skill](https://img.shields.io/badge/Agent%20Skill-Codex%20%C2%B7%20Claude%20%C2%B7%20Gemini%20%C2%B7%20Cursor-7c3aed.svg)](#1-use-directly-with-your-ai-agent-recommended)
 
 </div>
@@ -32,8 +32,8 @@ Asking an LLM to *"grade my 5-page Stage 1 abstract 1–4"* in isolation breaks 
 
 ![How RSS-Stage1-Audit Works](figures/workflow_overview.png)
 
-- **Same-Track Cohort Isolation & Deterministic 5-Page Stage 1 Symmetry (`--peer-max-pages 5`, default ON):** Automatically deduplicates blinded bodies, filters out cross-track papers into an `adjacent` pool, and deterministically caps full-length prior RSS PDFs (8–12 pages) to their **first 5 content pages** (dropping References and pages 6+, with **zero LLM rewriting**) so 5+1 Stage 1 drafts compete on a symmetric page budget (`--refs-dir` or `--auto-fetch-rss 2026`).
-- **100% Full Blind Draft + Multimodal Vision (`--vision` & `--vision-cohort`):** Single-paper role reviews inspect the complete blinded Stage 1 draft plus optional 6-page PDF renders (`--vision`, Apache-2.0 `pypdfium2`). Adding **`--vision-cohort`** extends blind visual inspection to **Stage B Plackett-Luce and Stage C `A/B vs B/A` duels** via symmetric `≤5`-content-page redacted contact sheets (dynamically masking Page 1 title/authors/affiliations/arXiv strips, Pages 2–5 headers/footers, and replacing Tile 6 with a uniform blind badge panel so References vs. extra experiment pages never leak draft identity).
+- **Same-Track Cohort Isolation & Semantic-Slot Stage 1 Symmetry (Zero LLM Rewriting, Preserves Peer Experiments):** Automatically deduplicates blinded bodies, filters out cross-track papers into an `adjacent` pool, strips peer backmatter (`References` / `Acknowledgements` / `Appendix`), and compares all papers under fixed verbatim semantic-slot extractive budgets — **without** hard-truncating archival papers at physical page 5 (which would amputate Experiments starting on pages 6–8; optional `--peer-max-pages 5` remains available for sensitivity checks).
+- **100% Full Blind Draft + Multimodal Vision (`--vision` & `--vision-cohort`):** Single-paper role reviews inspect the complete blinded Stage 1 draft plus optional 6-page PDF renders (`--vision`, Apache-2.0 `pypdfium2`). Adding **`--vision-cohort`** extends blind visual inspection to **Stage B Plackett-Luce and Stage C `A/B vs B/A` duels** via **representative `<=5`-key-page redacted contact sheets** (selecting Page 1 Teaser + 2 richest Method/Figure pages + first 2 Experiments pages, dynamically masking Page 1 headers/authors/affiliations/email footnotes/arXiv strips and Pages 2+ headers/page numbers, and rendering Tile 6 as a uniform blind badge panel so Stage 1 drafts and full papers are visually indistinguishable).
 - **First-Principles Risk Splitting (`stage1_blocking` vs. `stage2_routine`):** Skeptic attacks core physical/modeling assumptions and genuine 7-week execution blockers instead of nitpicking implicit hypothesis headings or unfinished cross-embodiment transfer. Routine Stage 2 controls (extra seeds, compute-matched ablations, timing audits) never penalize Stage 1 scores — they flow directly into the 49-day Extension Charter.
 - **Dual-Axis Plackett-Luce + Dynamic Stage C Anchors + Peer-Anchored 3× AC:** Fits Hunter's MM Plackett-Luce latent strength ($\hat{\theta}$, $\Delta_{\text{PL}}$, bootstrap 90% CI, normalized peer percentile $r$, Kendall's $\tau$) across $P=3$ blind permutations on both official axes, selects boundary + stratified anchors for zero-position-bias `A/B + B/A` duels, and feeds objective peer standing to 3× Area Chair so discrete `[1–4]` ratings and continuous $\Delta_{\text{PL}}$ reinforce one another.
 - **3× Multi-Sample & Cross-Model Panels (`--runs 3`, `--panel-models`):** Eliminates single-sample noise and single-model style drift across Advocate, Skeptic, Area Chair, and Charter Planner (`--charter-runs 3` selects the valid 49-day charter with highest blocking + routine risk coverage).
@@ -51,7 +51,7 @@ Every `rss-stage1-audit run` outputs a strict Pydantic v2 JSON receipt, detailed
 | **Value of Hypothesis** *(Primary)* | `1` Limited Interest · `2` Possibly Interesting · `3` Interesting · `4` Strongly Interesting | First-principles scientific value, conceptual delta vs. closest prior work, and potential for broad community adoption if confirmed or decisively falsified (even over established primitives, like ACT / Diffusion Policy). |
 | **Feasibility of Conclusion** *(Secondary)* | `1` Weak · `2` Limited · `3` Good · `4` Very Strong | Soundness, preliminary empirical signal, and whether the hypothesis can be decisively supported or falsified within the **~7-week (`49`-day)** Stage 2 window without blocking math, hardware, or data flaws. |
 
-*Inspect synthetic anonymized bilingual dashboard reports generated directly by `RSS-Stage1-Audit v0.4.0`: **[English Dashboard (PDF)](examples/sample_stage1_review_en.pdf)** ([MD](examples/sample_stage1_review_en.md)) · **[简体中文报告 (PDF)](examples/sample_stage1_review_zh.pdf)** ([MD](examples/sample_stage1_review_zh.md)) · **[Validated Schema JSON](examples/sample_stage1_review.json)**.*
+*Inspect synthetic anonymized bilingual dashboard reports generated directly by `RSS-Stage1-Audit v0.4.1`: **[English Dashboard (PDF)](examples/sample_stage1_review_en.pdf)** ([MD](examples/sample_stage1_review_en.md)) · **[简体中文报告 (PDF)](examples/sample_stage1_review_zh.pdf)** ([MD](examples/sample_stage1_review_zh.md)) · **[Validated Schema JSON](examples/sample_stage1_review.json)**.*
 
 ---
 
@@ -89,9 +89,9 @@ Install RSS-Stage1-Audit as a native **Agent Skill** across Codex, Claude Code, 
 # 1. Local zero-LLM check (extraction, blinding, track, page budget, arithmetic contradictions)
 rss-stage1-audit inspect draft.pdf --json
 
-# 2. Full 3× Peer-Anchored Stage 1 audit (k=10 5-page-normalized peers, P=3 Plackett-Luce, 3 dynamic anchors, full + cohort vision)
+# 2. Full 3× Peer-Anchored Stage 1 audit (k=10 same-track peers, P=3 Plackett-Luce, 3 dynamic anchors, full + representative 5-page cohort vision)
 rss-stage1-audit run draft.pdf `
-  --refs-dir ./rss2026_peers --k 10 --peer-max-pages 5 `
+  --refs-dir ./rss2026_peers --k 10 `
   --listwise-perms 3 --pairwise-anchors 3 `
   --runs 3 --chair-runs 3 --charter-runs 3 `
   --vision --vision-cohort --model codex:gpt-6.3-astra:max `

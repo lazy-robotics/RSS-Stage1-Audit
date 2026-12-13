@@ -22,9 +22,10 @@ from .pairwise import PeerPack
 AxisKey = Literal["value_of_hypothesis", "feasibility_of_conclusion"]
 
 _SYMMETRY_GUARD = (
-    "Stage-1-vs-Full-Paper Symmetry Guard: All papers in the blind cohort are deterministically "
-    "normalized to the same 5-content-page Stage 1 window (zero LLM rewriting). Judge hypothesis "
-    "value, physical/mathematical soundness, causal identifiability, and 7-week tractability rather "
+    "Stage-1-vs-Full-Paper Symmetry Guard: All papers in the blind cohort are symmetrically "
+    "presented with backmatter stripped and fixed semantic-slot extractive budgets (zero LLM "
+    "rewriting), without amputating main-body experiments. Judge hypothesis value, "
+    "physical/mathematical soundness, causal identifiability, and 7-week tractability rather "
     "than camera-ready polish or finished multi-robot deployment volume."
 )
 
@@ -269,6 +270,7 @@ def run_dual_axis_listwise(
     paper_sources: dict[str, Path] | None = None,
     vision_sheet_dir: Path | None = None,
     max_content_pages: int = 5,
+    page_selection: Literal["representative", "leading"] = "representative",
 ) -> ListwiseSummary:
     """Rank candidate + same-track peers blindly across P random permutations per official axis."""
     if permutations < 1:
@@ -320,6 +322,7 @@ def run_dual_axis_listwise(
                     sheet = render_blind_contact_sheet(
                         source_path, vision_sheet_dir,
                         max_content_pages=max_content_pages, label=label,
+                        page_selection=page_selection,
                     )
                     if sheet is not None:
                         sheets.append(sheet)

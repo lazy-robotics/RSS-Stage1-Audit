@@ -85,10 +85,10 @@ def _parser() -> argparse.ArgumentParser:
     audit.add_argument("--vision", action="store_true",
                        help="Render PDF pages via pypdfium2 and pass images to role reviewers")
     audit.add_argument("--max-image-pages", type=int, default=6)
-    audit.add_argument("--peer-max-pages", type=int, default=5,
-                       help="Truncate peer PDFs to N content pages for Stage 1 symmetry (0 disables)")
+    audit.add_argument("--peer-max-pages", type=int, default=0,
+                       help="Optional hard cap on leading peer PDF pages (0 = default: strip backmatter only, preserve full-paper Experiments + representative 5-page contact sheets)")
     audit.add_argument("--vision-cohort", action="store_true",
-                       help="Attach blinded <=5-page visual contact sheets to Stage B listwise and Stage C pairwise comparisons")
+                       help="Attach blinded symmetric <=5-key-page visual contact sheets (Teaser + Method + Experiments, headers & page numbers redacted) to Stage B & Stage C")
     audit.add_argument("--workers", type=int, default=4)
     audit.add_argument("--cache", type=Path, help="Opt-in local response cache directory")
     audit.add_argument("--constraints", default="", help="Resource limits for the charter")

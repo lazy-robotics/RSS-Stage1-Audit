@@ -511,7 +511,7 @@ def test_peer_max_pages_truncates_9page_peer_and_zero_disables(tmp_path):
     assert any("PEER_PAGE_1_CONTENT" in p for p in ranker_trunc.prompts)
     assert any("PEER_PAGE_1_CONTENT" in p for p in judge_trunc.prompts)
     assert (
-        "Peer Stage 1 normalization: capped at 5 content pages (deterministic, zero LLM rewriting)."
+        "Peer Stage 1 normalization: strict leading 5-page cap (deterministic, zero LLM rewriting)."
         in review_trunc.audit.notes
     )
 
@@ -523,7 +523,7 @@ def test_peer_max_pages_truncates_9page_peer_and_zero_disables(tmp_path):
     )
     assert any("PEER_PAGE_7_LEAK_SENTINEL" in p for p in ranker_full.prompts)
     assert any("PEER_PAGE_7_LEAK_SENTINEL" in p for p in judge_full.prompts)
-    assert not any("Peer Stage 1 normalization:" in n for n in review_full.audit.notes)
+    assert any("Peer Stage 1 symmetry: backmatter stripped" in n for n in review_full.audit.notes)
 
 
 def test_vision_cohort_end_to_end_and_cli_flags(tmp_path):
@@ -582,9 +582,14 @@ def test_vision_cohort_end_to_end_and_cli_flags(tmp_path):
     assert review.audit.images_delivered_by_model["judge-vlm"] is True
     assert review.audit.images_delivered_by_model["base"] is False
     assert (
-        "Multimodal blind cohort vision enabled (symmetric <=5-content-page redacted contact sheets)."
+        "Multimodal blind cohort vision enabled (leading <=5-page redacted contact sheets; headers and page numbers masked)."
         in review.audit.notes
     )
+
+    parsed_default = cli._parser().parse_args([
+        "audit", str(cand_pdf), "--refs-dir", str(peer_dir), "--vision-cohort",
+    ])
+    assert parsed_default.vision_cohort is True and parsed_default.peer_max_pages == 0
 
     parsed = cli._parser().parse_args([
         "audit", str(cand_pdf), "--refs-dir", str(peer_dir),
@@ -597,7 +602,7 @@ def test_vision_cohort_end_to_end_and_cli_flags(tmp_path):
     with patch.object(cli, "create_provider", return_value=cli_provider):
         assert cli.main([
             "audit", str(cand_pdf), "--refs-dir", str(peer_dir),
-            "--vision-cohort", "--peer-max-pages", "5",
+            "--vision-cohort",
             "--runs", "1", "--chair-runs", "1", "--charter-runs", "1", "--listwise-perms", "1",
             "--out", str(out_prefix), "--lang", "en",
         ]) == 0
@@ -605,10 +610,7 @@ def test_vision_cohort_end_to_end_and_cli_flags(tmp_path):
     loaded = Stage1Review.model_validate_json(out_prefix.with_suffix(".json").read_bytes())
     assert loaded.audit.images_delivered_by_model["cli-vlm"] is True
     assert (
-        "Multimodal blind cohort vision enabled (symmetric <=5-content-page redacted contact sheets)."
+        "Multimodal blind cohort vision enabled (representative <=5-page redacted contact sheets; headers and page numbers masked)."
         in loaded.audit.notes
     )
-    assert (
-        "Peer Stage 1 normalization: capped at 5 content pages (deterministic, zero LLM rewriting)."
-        in loaded.audit.notes
-    )
+    assert any("Peer Stage 1 symmetry: backmatter stripped" in n for n in loaded.audit.notes)
