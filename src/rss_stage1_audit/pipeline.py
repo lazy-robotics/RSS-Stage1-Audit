@@ -25,12 +25,15 @@ from .review.roles import (
     select_best_charter, synthesize_panel_reviews,
 )
 from .review.verdict import compute_stage1_verdict
-from .schema import HypothesisCard, ListwiseSummary, ProtocolAudit, RoleReview, Stage1Review, View
+from .schema import (
+    ContributionType, HypothesisCard, ListwiseSummary, ProtocolAudit, RoleReview, Stage1Review, View,
+)
 
 
 def run_stage1_audit(
     draft_path: str | Path, provider: BaseProvider, *, refs_dir: str | Path | None = None,
-    k: int = 10, strict_same_track: bool = True, views: tuple[View, ...] = ("extractive",),
+    k: int = 10, strict_same_track: bool = True, track_override: ContributionType | None = None,
+    views: tuple[View, ...] = ("extractive",),
     advocate_provider: BaseProvider | None = None, skeptic_provider: BaseProvider | None = None,
     chair_provider: BaseProvider | None = None, charter_provider: BaseProvider | None = None,
     pairwise_provider: BaseProvider | None = None, listwise_provider: BaseProvider | None = None,
@@ -51,11 +54,21 @@ def run_stage1_audit(
             "k/listwise_perms/pairwise_anchors/peer_max_pages must be nonnegative "
             "and workers/runs/chair_runs/charter_runs positive"
         )
+    override_track = ContributionType(track_override) if track_override is not None else None
     source = load_document(draft_path)
     doc = blind_document(source)
     if not doc.extraction_valid or not doc.blinding_passed:
         raise ValueError("Candidate failed local checks. " + " / ".join(doc.audit_findings))
     profile = classify_contribution(doc.title, doc.blind_text)
+    auto_primary = profile.primary_type
+    if override_track is not None:
+        secondary = list(dict.fromkeys(
+            t for t in (auto_primary, *profile.secondary_types)
+            if t not in (override_track, ContributionType.UNKNOWN)
+        ))
+        profile = profile.model_copy(
+            update={"primary_type": override_track, "secondary_types": secondary}
+        )
     checks = run_deterministic_arithmetic_checks(doc.blind_text)
     packs = {view: build_evidence_pack(doc, view) for view in views}
     # Single-paper reviews always inspect the complete blinded Stage 1 draft; extractive aligns pairwise duels.
@@ -66,6 +79,10 @@ def run_stage1_audit(
         f"Role evidence: {role_pack.view}, {role_pack.kept_char_count}/{role_pack.raw_char_count} characters.",
         *doc.audit_findings,
     ]
+    if override_track is not None:
+        notes.append(
+            f"Track override applied: {override_track.value} (auto-detected: {auto_primary.value})."
+        )
     if "extractive" in packs:
         ext = packs["extractive"]
         notes.append(f"Pairwise extractive pack: {ext.kept_char_count}/{ext.raw_char_count} characters "

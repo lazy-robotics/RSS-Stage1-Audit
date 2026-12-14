@@ -658,3 +658,238 @@ def test_english_pdf_ignores_zh_only_verdict_fields_for_cjk_font_check(tmp_path:
     out = render_pdf(review, tmp_path / "en_no_cjk.pdf", lang="en")
     assert out.is_file() and out.stat().st_size > 10_000
 
+
+def _make_high_risks(count: int, *, stage: str = "stage1_blocking") -> list[ScientificRisk]:
+    return [
+        ScientificRisk(
+            category="temporal_leakage",
+            severity="high",
+            stage=stage,
+            title=f"Blocking flaw {idx}",
+            detail=f"Substantive methodological issue #{idx}.",
+            evidence_quote="force-synchronized visuomotor rollout",
+        )
+        for idx in range(1, count + 1)
+    ]
+
+
+def _make_listwise(
+    base: ListwiseSummary,
+    *,
+    hyp_pct: float | None = 0.50,
+    hyp_pl: float | None = 0.0,
+    hyp_ci: tuple[float, float] | None = (-0.5, 0.5),
+    feas_pct: float | None = 0.50,
+    feas_pl: float | None = 0.0,
+) -> ListwiseSummary:
+    return base.model_copy(
+        update={
+            "hypothesis": base.hypothesis.model_copy(
+                update={
+                    "rank_percentile": hyp_pct,
+                    "pl_margin": hyp_pl,
+                    "pl_margin_ci90": hyp_ci,
+                }
+            ),
+            "feasibility": base.feasibility.model_copy(
+                update={
+                    "rank_percentile": feas_pct,
+                    "pl_margin": feas_pl,
+                }
+            ),
+        }
+    )
+
+
+def _make_comparison(base: ComparisonSummary, *, hyp_wins: int, hyp_losses: int, hyp_ties: int = 0) -> ComparisonSummary:
+    return base.model_copy(
+        update={
+            "hypothesis_stats": AxisComparisonStats(
+                wins=hyp_wins,
+                losses=hyp_losses,
+                ties=hyp_ties,
+                unstable_or_insufficient=0,
+                incomparable=0,
+            )
+        }
+    )
+
+
+def test_calibrated_reject_triggers_and_transparent_basis() -> None:
+    base = _build_v2_review()
+    assert base.listwise is not None and base.comparison is not None
+
+    # 2/3 + 2 high-severity Stage 1 blockers -> REJECT.
+    v = compute_stage1_verdict(
+        _axis("value_of_hypothesis", 2, "Derivative."),
+        _axis("feasibility_of_conclusion", 3, "Good."),
+        scientific_risks=_make_high_risks(2),
+    )
+    assert v.tier == "REJECT"
+    assert any("Reject trigger:" in item and "2 high-severity" in item for item in v.basis)
+
+    # 2/3 + trailing hypothesis cohort percentile (< 0.35) -> REJECT.
+    v = compute_stage1_verdict(
+        _axis("value_of_hypothesis", 2, "Derivative."),
+        _axis("feasibility_of_conclusion", 3, "Good."),
+        listwise=_make_listwise(base.listwise, hyp_pct=0.20, hyp_pl=-1.8, hyp_ci=(-3.2, 0.1)),
+    )
+    assert v.tier == "REJECT"
+    assert any("20.0% < 35%" in item for item in v.basis)
+
+    # 2/3 + upper bound of 90% PL CI strictly below 0 -> REJECT.
+    v = compute_stage1_verdict(
+        _axis("value_of_hypothesis", 2, "Derivative."),
+        _axis("feasibility_of_conclusion", 3, "Good."),
+        listwise=_make_listwise(base.listwise, hyp_pct=0.40, hyp_pl=-1.7, hyp_ci=(-3.0, -0.4)),
+    )
+    assert v.tier == "REJECT"
+    assert any("90% CI upper -0.40 < 0" in item for item in v.basis)
+
+    # 2/3 + 0W/2L Stage C anchors -> REJECT.
+    v = compute_stage1_verdict(
+        _axis("value_of_hypothesis", 2, "Derivative."),
+        _axis("feasibility_of_conclusion", 3, "Good."),
+        listwise=_make_listwise(base.listwise, hyp_pct=0.45, hyp_pl=-0.2, hyp_ci=(-0.5, 0.8)),
+        comparison=_make_comparison(base.comparison, hyp_wins=0, hyp_losses=2),
+    )
+    assert v.tier == "REJECT"
+    assert any("0W/2L" in item and "Reject trigger:" in item for item in v.basis)
+
+    # 3/2 standalone + 2 high blockers -> REJECT.
+    v = compute_stage1_verdict(
+        _axis("value_of_hypothesis", 3, "Interesting."),
+        _axis("feasibility_of_conclusion", 2, "Limited."),
+        scientific_risks=_make_high_risks(2),
+    )
+    assert v.tier == "REJECT"
+    assert any("2/4 feasibility with 2 high-severity" in item for item in v.basis)
+
+    # 3/2 + bottom-quartile feasibility cohort (< 0.25) -> REJECT.
+    v = compute_stage1_verdict(
+        _axis("value_of_hypothesis", 3, "Interesting."),
+        _axis("feasibility_of_conclusion", 2, "Limited."),
+        listwise=_make_listwise(base.listwise, hyp_pct=0.50, feas_pct=0.20, feas_pl=-2.1),
+    )
+    assert v.tier == "REJECT"
+    assert any("20.0% < 25%" in item for item in v.basis)
+
+    # 3/3 + bottom-20% hypothesis cohort collapse paired with weak feasibility (< 0.30) -> REJECT.
+    v = compute_stage1_verdict(
+        _axis("value_of_hypothesis", 3, "Hedged 3."),
+        _axis("feasibility_of_conclusion", 3, "Hedged 3."),
+        listwise=_make_listwise(base.listwise, hyp_pct=0.15, hyp_pl=-2.5, feas_pct=0.25, feas_pl=-1.8),
+    )
+    assert v.tier == "REJECT"
+    assert any("bottom-20% hypothesis cohort collapse" in item for item in v.basis)
+
+    # 3/3 + bottom-20% hypothesis cohort collapse paired with >= 2 high blockers -> REJECT.
+    v = compute_stage1_verdict(
+        _axis("value_of_hypothesis", 3, "Hedged 3."),
+        _axis("feasibility_of_conclusion", 3, "Hedged 3."),
+        listwise=_make_listwise(base.listwise, hyp_pct=0.18, hyp_pl=-2.1, feas_pct=0.55, feas_pl=0.2),
+        scientific_risks=_make_high_risks(2),
+    )
+    assert v.tier == "REJECT"
+    assert any("bottom-20% hypothesis cohort collapse" in item for item in v.basis)
+
+    # 3/3 standalone + 3 high-severity Stage 1 blockers -> REJECT.
+    v = compute_stage1_verdict(
+        _axis("value_of_hypothesis", 3, "Hedged 3."),
+        _axis("feasibility_of_conclusion", 3, "Hedged 3."),
+        scientific_risks=_make_high_risks(3),
+    )
+    assert v.tier == "REJECT"
+    assert any("standalone audit accumulated 3 high-severity" in item for item in v.basis)
+
+    # 4/2 standalone + 3 high blockers -> REJECT; also with feas_pct < 0.25 -> REJECT.
+    v_42_standalone = compute_stage1_verdict(
+        _axis("value_of_hypothesis", 4, "Ambitious."),
+        _axis("feasibility_of_conclusion", 2, "Unworkable."),
+        scientific_risks=_make_high_risks(3),
+    )
+    assert v_42_standalone.tier == "REJECT"
+    assert any("overwhelmed by 3 high-severity" in item for item in v_42_standalone.basis)
+
+    v_42_cohort = compute_stage1_verdict(
+        _axis("value_of_hypothesis", 4, "Ambitious."),
+        _axis("feasibility_of_conclusion", 2, "Unworkable."),
+        listwise=_make_listwise(base.listwise, hyp_pct=0.75, feas_pct=0.20, feas_pl=-2.5),
+        scientific_risks=_make_high_risks(3),
+    )
+    assert v_42_cohort.tier == "REJECT"
+
+
+def test_calibrated_borderline_guardrails_do_not_over_reject() -> None:
+    base = _build_v2_review()
+    assert base.listwise is not None
+
+    # Muninn-like guardrail: 3/3 with hyp_pct=0.40, feas_pct=0.233, high_blockers=4 stays BORDERLINE.
+    v_muninn = compute_stage1_verdict(
+        _axis("value_of_hypothesis", 3, "Solid."),
+        _axis("feasibility_of_conclusion", 3, "Good."),
+        listwise=_make_listwise(base.listwise, hyp_pct=0.40, hyp_pl=-0.4, feas_pct=0.233, feas_pl=-1.5),
+        scientific_risks=_make_high_risks(4),
+    )
+    assert v_muninn.tier == "BORDERLINE"
+
+    # CRAFT-like guardrail: 3/3 with hyp_pct=0.333, feas_pct=0.30 stays BORDERLINE.
+    v_craft = compute_stage1_verdict(
+        _axis("value_of_hypothesis", 3, "Solid."),
+        _axis("feasibility_of_conclusion", 3, "Good."),
+        listwise=_make_listwise(base.listwise, hyp_pct=0.333, hyp_pl=-0.6, feas_pct=0.30, feas_pl=-0.8),
+    )
+    assert v_craft.tier == "BORDERLINE"
+
+    # 3/3 bottom-20% hypothesis alone without weak feasibility or >= 2 high blockers stays BORDERLINE.
+    v_33_isolated = compute_stage1_verdict(
+        _axis("value_of_hypothesis", 3, "Solid."),
+        _axis("feasibility_of_conclusion", 3, "Good."),
+        listwise=_make_listwise(base.listwise, hyp_pct=0.18, hyp_pl=-1.8, feas_pct=0.50, feas_pl=0.1),
+        scientific_risks=_make_high_risks(1),
+    )
+    assert v_33_isolated.tier == "BORDERLINE"
+
+    # 3/3 standalone with high-severity Stage 2 routine risks (not Stage 1 blocking) stays BORDERLINE.
+    v_routine_only = compute_stage1_verdict(
+        _axis("value_of_hypothesis", 3, "Solid."),
+        _axis("feasibility_of_conclusion", 3, "Good."),
+        scientific_risks=_make_high_risks(3, stage="stage2_routine"),
+    )
+    assert v_routine_only.tier == "BORDERLINE"
+
+    # 2/3 standalone with 0 high blockers stays BORDERLINE.
+    v_23_standalone = compute_stage1_verdict(
+        _axis("value_of_hypothesis", 2, "Narrow."),
+        _axis("feasibility_of_conclusion", 3, "Good."),
+    )
+    assert v_23_standalone.tier == "BORDERLINE"
+
+    # 2/3 with mid cohort standing (hyp_pct=0.45, CI crossing 0) and 0 blockers stays BORDERLINE.
+    v_23_mid = compute_stage1_verdict(
+        _axis("value_of_hypothesis", 2, "Narrow."),
+        _axis("feasibility_of_conclusion", 3, "Good."),
+        listwise=_make_listwise(base.listwise, hyp_pct=0.45, hyp_pl=-0.2, hyp_ci=(-0.5, 0.8)),
+    )
+    assert v_23_mid.tier == "BORDERLINE"
+
+    # 4/2 with 3 high blockers but non-bottom-quartile feasibility stays BORDERLINE.
+    v_42_feasible = compute_stage1_verdict(
+        _axis("value_of_hypothesis", 4, "Ambitious."),
+        _axis("feasibility_of_conclusion", 2, "Tight."),
+        listwise=_make_listwise(base.listwise, hyp_pct=0.80, feas_pct=0.40, feas_pl=-0.3),
+        scientific_risks=_make_high_risks(3),
+    )
+    assert v_42_feasible.tier == "BORDERLINE"
+
+
+def test_skeptic_and_area_chair_prompts_enforce_low_end_score_prose_consistency() -> None:
+    from rss_stage1_audit.review.roles import _AREA_CHAIR, _SKEPTIC
+
+    assert "1/4:" in _SKEPTIC and "2/4:" in _SKEPTIC
+    assert "never hedge" in _SKEPTIC and "polite 3/4" in _SKEPTIC
+    assert 'stage="stage2_routine"' in _SKEPTIC
+    assert _AREA_CHAIR.count("inflating to a") >= 2
+    assert "bottom-third peer" in _AREA_CHAIR and "stage2_routine" in _AREA_CHAIR
+
+

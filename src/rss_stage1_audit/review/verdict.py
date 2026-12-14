@@ -49,6 +49,8 @@ def compute_stage1_verdict(
     hyp_pl = listwise.hypothesis.pl_margin if listwise is not None else None
     feas_pl = listwise.feasibility.pl_margin if listwise is not None else None
     hyp_ci = listwise.hypothesis.pl_margin_ci90 if listwise is not None else None
+    hyp_wins = comparison.hypothesis_stats.wins if comparison is not None else 0
+    hyp_losses = comparison.hypothesis_stats.losses if comparison is not None else 0
 
     basis: list[str] = []
     if hyp is not None:
@@ -79,13 +81,70 @@ def compute_stage1_verdict(
             basis,
         )
 
-    # 1. REJECT: clear failure on either official axis, weak on both, or low-feasibility + weak cohort standing.
+    # 1. REJECT: clear failure on either official axis, weak on both, cohort/anchor collapse, or severe blocking flaws.
+    axis_floor_reject = hyp == 1 or feas == 1 or (hyp <= 2 and feas <= 2)
+    reject_triggers: list[str] = []
+
+    if hyp == 2 and feas >= 3:
+        if high_blockers >= 2:
+            reject_triggers.append(f"2/4 hypothesis with {high_blockers} high-severity Stage 1 blockers")
+        if hyp_pct is not None and hyp_pct < 0.35:
+            reject_triggers.append(f"2/4 hypothesis trailing cohort ({hyp_pct:.1%} < 35%)")
+        if hyp_ci is not None and hyp_ci[1] < 0.0:
+            reject_triggers.append(
+                f"2/4 hypothesis significantly below cohort (90% CI upper {hyp_ci[1]:+.2f} < 0)"
+            )
+        if hyp_wins == 0 and hyp_losses >= 2:
+            reject_triggers.append(f"2/4 hypothesis lost Stage C anchors ({hyp_wins}W/{hyp_losses}L)")
+    elif hyp == 3 and feas == 2:
+        if high_blockers >= 2:
+            reject_triggers.append(f"2/4 feasibility with {high_blockers} high-severity Stage 1 blockers")
+        if hyp_pct is not None and hyp_pct < 0.40:
+            reject_triggers.append(f"2/4 feasibility with weak hypothesis standing ({hyp_pct:.1%} < 40%)")
+        if feas_pct is not None and feas_pct < 0.25:
+            reject_triggers.append(
+                f"2/4 feasibility bottom-quartile cohort standing ({feas_pct:.1%} < 25%)"
+            )
+    elif hyp == 3 and feas == 3:
+        if (
+            hyp_pct is not None
+            and hyp_pct < 0.20
+            and ((feas_pct is not None and feas_pct < 0.30) or high_blockers >= 2)
+        ):
+            collapse_factors: list[str] = []
+            if feas_pct is not None and feas_pct < 0.30:
+                collapse_factors.append(f"feasibility {feas_pct:.1%} < 30%")
+            if high_blockers >= 2:
+                collapse_factors.append(f"{high_blockers} high-severity Stage 1 blockers")
+            reject_triggers.append(
+                f"bottom-20% hypothesis cohort collapse ({hyp_pct:.1%}) with {' and '.join(collapse_factors)}"
+            )
+    elif hyp == 4 and feas == 2:
+        if high_blockers >= 3 and (feas_pct is None or feas_pct < 0.25):
+            cohort_note = (
+                f" and bottom-quartile feasibility ({feas_pct:.1%} < 25%)"
+                if feas_pct is not None
+                else ""
+            )
+            reject_triggers.append(
+                f"2/4 feasibility overwhelmed by {high_blockers} high-severity Stage 1 blockers{cohort_note}"
+            )
+
     if (
-        hyp == 1
-        or feas == 1
-        or (hyp <= 2 and feas <= 2)
-        or (hyp == 3 and feas == 2 and hyp_pct is not None and hyp_pct < 0.40)
+        not axis_floor_reject
+        and not reject_triggers
+        and hyp <= 3
+        and feas <= 3
+        and hyp_pct is None
+        and high_blockers >= 3
     ):
+        reject_triggers.append(
+            f"standalone audit accumulated {high_blockers} high-severity Stage 1 blockers"
+        )
+
+    if axis_floor_reject or reject_triggers:
+        if reject_triggers:
+            basis.append(f"Reject trigger: {'; '.join(reject_triggers)}")
         return _make_verdict(
             "REJECT",
             "Core hypothesis impact or 7-week conclusion feasibility falls below the Stage 1 bar; major rework needed.",

@@ -22,7 +22,7 @@ from rss_stage1_audit.providers.cache import ContentAddressedCache
 from rss_stage1_audit.reporting.markdown import render_markdown
 from rss_stage1_audit.reporting.pdf import render_pdf
 from rss_stage1_audit.review.roles import run_advocate_review, synthesize_role_reviews
-from rss_stage1_audit.schema import Stage1Review
+from rss_stage1_audit.schema import ContributionType, Stage1Review
 
 BODY = """## Abstract
 We study tactile feedback for imitation learning with a visuomotor policy.
@@ -658,5 +658,81 @@ def test_benchmark_rss_awards_extracts_verdict_and_auc(draft):
     assert summary["roc_auc"]["award_vs_weak"]["hypothesis_score"] == 1.0
     assert summary["per_tier"]["weak"]["verdict_counts"] == {"reject": 1}
     assert "award_vs_weak" in mod.format_summary_report(summary)
+
+
+def test_track_override_end_to_end_and_cli(draft, tmp_path, capsys):
+    peer_dir = tmp_path / "track_peers"
+    peer_dir.mkdir()
+    (peer_dir / "policy_peer.md").write_text(
+        BODY + "\nWe propose Peer marker for visuomotor diffusion policy.",
+        encoding="utf-8",
+    )
+    (peer_dir / "field_system.md").write_text(
+        "## Abstract\n"
+        "We present a full-stack autonomous mobile manipulation system for real-world field "
+        "deployment and in-the-wild trials. Our integrated robotic system combines system "
+        "architecture, benchmark suite evaluation, and real-time deployment pipelines.\n"
+        "We hypothesize that integrated runtime monitoring reduces field failures.\n"
+        "Unlike prior work, we unify hardware-software co-design for domestic deployment.\n"
+        "We propose Peer marker for full-stack system integration.\n"
+        "Preliminary results across 30 field trials show 90% uptime.\n"
+        "Limitations include battery runtime; we plan extended field trials in Stage 2.\n",
+        encoding="utf-8",
+    )
+
+    review = run_stage1_audit(
+        draft, MockProvider("base"), refs_dir=peer_dir,
+        track_override=ContributionType.SYSTEM_INTEGRATION, workers=1,
+    )
+    assert review.contribution_profile.primary_type == ContributionType.SYSTEM_INTEGRATION
+    assert ContributionType.LEARNED_POLICY in review.contribution_profile.secondary_types
+    assert ContributionType.SYSTEM_INTEGRATION not in review.contribution_profile.secondary_types
+    assert (
+        "Track override applied: system_integration (auto-detected: learned_policy)."
+        in review.audit.notes
+    )
+    assert review.comparison is not None
+    assert review.comparison.k_peers == 1
+    assert [p.peer_id for p in review.comparison.peer_results] == ["field_system.md"]
+    assert Stage1Review.model_validate_json(review.model_dump_json()) == review
+
+    parser = cli._parser()
+    assert parser.parse_args(["audit", str(draft)]).track == "auto"
+    assert parser.parse_args(["audit", str(draft), "--track", "system_integration"]).track == "system_integration"
+    assert parser.parse_args(["run", str(draft), "--track", "hardware_mechanism"]).track == "hardware_mechanism"
+    assert parser.parse_args([
+        "fetch-rss", str(draft), "--track", "system_integration", "--out", str(tmp_path / "rss"),
+    ]).track == "system_integration"
+    assert parser.parse_args(["inspect", str(draft), "--track", "system_integration"]).track == "system_integration"
+    with pytest.raises(SystemExit):
+        parser.parse_args(["audit", str(draft), "--track", "invalid_track"])
+
+    assert cli.main(["inspect", str(draft), "--track", "system_integration", "--json"]) == 0
+    inspected = json.loads(capsys.readouterr().out)
+    assert inspected["contribution_profile"]["primary_type"] == "system_integration"
+
+    with patch.object(cli, "fetch_rss_peers", return_value=[]) as cli_fetch:
+        assert cli.main([
+            "fetch-rss", str(draft), "--track", "system_integration",
+            "--years", "2026", "--out", str(tmp_path / "rss_out"),
+        ]) == 0
+        cli_fetch.assert_called_once()
+        fetched_profile = cli_fetch.call_args.args[2]
+        assert fetched_profile.primary_type == ContributionType.SYSTEM_INTEGRATION
+
+    out_prefix = tmp_path / "cli_track_out" / "override"
+    with patch.object(cli, "create_provider", return_value=MockProvider("cli-track")):
+        assert cli.main([
+            "audit", str(draft), "--refs-dir", str(peer_dir),
+            "--track", "system_integration",
+            "--runs", "1", "--chair-runs", "1", "--charter-runs", "1", "--listwise-perms", "0",
+            "--out", str(out_prefix), "--lang", "en",
+        ]) == 0
+    loaded = Stage1Review.model_validate_json(out_prefix.with_suffix(".json").read_bytes())
+    assert loaded.contribution_profile.primary_type == ContributionType.SYSTEM_INTEGRATION
+    assert any("Track override applied: system_integration" in n for n in loaded.audit.notes)
+    assert loaded.comparison is not None and loaded.comparison.k_peers == 1
+    assert [p.peer_id for p in loaded.comparison.peer_results] == ["field_system.md"]
+
 
 

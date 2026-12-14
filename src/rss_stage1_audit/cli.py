@@ -15,13 +15,41 @@ from .pipeline import run_stage1_audit
 from .providers import BaseProvider, create_provider
 from .providers.cache import ContentAddressedCache
 from .reporting.markdown import render_markdown
-from .schema import Stage1Review
+from .schema import ContributionProfile, ContributionType, Stage1Review
+
+_TRACK_CHOICES = (
+    "auto",
+    "learned_policy",
+    "hardware_mechanism",
+    "sensor_design",
+    "control_theory",
+    "perception_estimation",
+    "planning_motion",
+    "system_integration",
+)
 
 
-def _inspect(path: Path, as_json: bool) -> None:
+def _resolve_track(track: str) -> ContributionType | None:
+    return None if track == "auto" else ContributionType(track)
+
+
+def _apply_track_override(
+    profile: ContributionProfile, track_override: ContributionType | None
+) -> ContributionProfile:
+    if track_override is None:
+        return profile
+    secondary = list(dict.fromkeys(
+        t for t in (profile.primary_type, *profile.secondary_types)
+        if t not in (track_override, ContributionType.UNKNOWN)
+    ))
+    return profile.model_copy(update={"primary_type": track_override, "secondary_types": secondary})
+
+
+def _inspect(path: Path, as_json: bool, track_override: ContributionType | None = None) -> None:
     source = load_document(path)
     doc = blind_document(source)
     pack = build_evidence_pack(doc)
+    profile = _apply_track_override(classify_contribution(doc.title, doc.blind_text), track_override)
     report = {
         "candidate_id": doc.doc_id,
         "extraction_status": source.extraction_status,
@@ -31,7 +59,7 @@ def _inspect(path: Path, as_json: bool) -> None:
         "page_budget_warning": check_stage1_page_budget(source),
         "blinding_passed": doc.blinding_passed,
         "audit_findings": doc.audit_findings,
-        "contribution_profile": classify_contribution(doc.title, doc.blind_text).model_dump(),
+        "contribution_profile": profile.model_dump(),
         "extractive_evidence": {
             "snippets": len(pack.snippets), "kept_char_count": pack.kept_char_count,
             "raw_char_count": pack.raw_char_count, "compression_ratio": pack.compression_ratio,
@@ -100,6 +128,11 @@ def _parser() -> argparse.ArgumentParser:
     audit.add_argument("--constraints", default="", help="Resource limits for the charter")
     replay = commands.add_parser("replay", help="Render a saved review offline")
     replay.add_argument("review", type=Path)
+    for command in (inspect, fetch, audit):
+        command.add_argument(
+            "--track", choices=_TRACK_CHOICES, default="auto",
+            help="Override automatic contribution track classification (default: auto)",
+        )
     for command in (audit, replay):
         command.add_argument("--lang", choices=("zh", "en"), default="zh")
         command.add_argument("--out", type=Path, help="Output file prefix or existing directory")
@@ -120,7 +153,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "inspect":
-            _inspect(args.draft, args.json)
+            _inspect(args.draft, args.json, track_override=_resolve_track(args.track))
             return 0
         if args.command == "index":
             papers = fetch_program_index(args.year)
@@ -131,7 +164,10 @@ def main(argv: list[str] | None = None) -> int:
             doc = blind_document(load_document(args.draft))
             if not doc.extraction_valid:
                 raise ValueError("Candidate failed extraction. " + " / ".join(doc.audit_findings))
-            profile = classify_contribution(doc.title, doc.blind_text)
+            profile = _apply_track_override(
+                classify_contribution(doc.title, doc.blind_text),
+                _resolve_track(args.track),
+            )
             pdfs = fetch_rss_peers(
                 doc.title, doc.blind_text, profile, years=tuple(args.years), cache_dir=args.out,
                 k=args.k, strict_same_track=not args.allow_cross_track, workers=args.workers,
@@ -154,6 +190,7 @@ def main(argv: list[str] | None = None) -> int:
             review = run_stage1_audit(
                 source, create_provider(args.model), refs_dir=args.refs_dir, k=args.k,
                 views=tuple(args.views), strict_same_track=not args.allow_cross_track,
+                track_override=_resolve_track(args.track),
                 advocate_provider=override(args.advocate_model), skeptic_provider=override(args.skeptic_model),
                 chair_provider=override(args.chair_model), charter_provider=override(args.charter_model),
                 pairwise_provider=override(args.pairwise_model), listwise_provider=override(args.listwise_model),

@@ -12,7 +12,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-1d4ed8.svg)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0d9488.svg)](LICENSE)
 [![RSS 2027 Stage 1](https://img.shields.io/badge/RSS%202027-Stage%201%20%285%2B1%E9%A1%B5%20%C2%B7%201--4%E5%8F%8C%E8%BD%B4%29-007568.svg)](protocols/rss2027_stage1/rubric.yaml)
-[![Tests: 114 Passed](https://img.shields.io/badge/tests-114%20passed-15803d.svg)](tests/)
+[![Tests: 121 Passed](https://img.shields.io/badge/tests-121%20passed-15803d.svg)](tests/)
 [![Agent Skill](https://img.shields.io/badge/Agent%20Skill-Codex%20%C2%B7%20Claude%20%C2%B7%20Gemini%20%C2%B7%20Cursor-7c3aed.svg)](#1-直接通过你的-ai-agent-使用推荐)
 
 </div>
@@ -33,7 +33,7 @@
 
 ![RSS-Stage1-Audit 全流程架构](figures/workflow_overview_zh.png)
 
-- **严格同赛道隔离 + 去附录语义等配额对称（零 AI 重写，不误砍往年实验）：** 自动去重匿名正文、隔离异赛道论文，确定性剔除往年论文文末的 `References / Acknowledgements / Appendix` 并采用固定语义槽位原句配额（**默认不再按物理第 5 页硬截**，避免把第 6–8 页才开始的 `Experiments` 切没；可选 `--peer-max-pages 5` 供敏感性测试）。
+- **严格同赛道隔离、Systems 论文识别与章节对齐高密度抽取（零 AI 重写）：** 自动去重匿名正文（含 `--refs-dir` 内自排除防护）、强化识别 **Systems 论文（`system_integration`）** 并新增 `--track` 手动赛道覆写；确定性剔除往年论文文末 `References / Acknowledgements / Appendix`，并在 `extractive` 视图中采用**章节对齐 + 技术密度优先的原句抽取**（优先抓取真实 `Method` 公式与 `Experiments` 定量表，不再被导言废话挤占预算；同时保留 `--views full` 与可选 `--peer-max-pages 5`）。
 - **100% 完整盲稿 + 精选 5 关键页全流程看图（`--vision` & `--vision-cohort`）：** 单篇评审阅读完整盲稿并支持 `--vision`（`pypdfium2` 渲染前 6 页）；开启 **`--vision-cohort`** 后，Stage B 盲排与 Stage C 双向对决自动为每篇论文精选 **5 张代表正文页（首页 Teaser + 图表最丰富的 2 页方法 + 主实验前 2 页）** 拼成盲审图——动态遮盖首页标题/作者/单位/邮箱脚注/arXiv 侧边栏及内页页眉与**原始页码**，第 6 格统一为相同匿名标签卡，做到既不丢实验、又完全看不出原本总页数。
 - **风险硬分层（`stage1_blocking` vs. `stage2_routine`）：** 质疑方专注攻击核心物理/建模假设与 7 周内无解的真死穴，严禁拿“尚未做完 3 个种子/等算力对照/多载体真机”这类常规 Stage 2 收口项去扣 Stage 1 分；所有常规验证直接进入 49 天扩展计划。
 - **双轴 Plackett-Luce 潜强度 + Stage C 动态 3 锚点 + 标杆锚定 AC：** 在两个官方轴上用 Hunter's MM 算法拟合潜强度 $\hat{\theta}$、相对同行优势 $\Delta_{\text{PL}}$、Bootstrap 90% CI、同赛道百分位 $r$ 与 Kendall $\tau$，自动锁定候选稿边界近邻与分层锚点跑双向对决，再送给 3× Area Chair 锚定最终 `[1–4]` 分。
@@ -55,6 +55,13 @@
 - **精确 Mann-Whitney U ROC-AUC**：*Award vs. Weak* 与 *Regular vs. Weak* 在 6 项核心指标上全部达到 **`1.000`**（真实录用 vs. 弱稿 `AUC = 1.000`），盲排跨洗牌一致性 **平均 Kendall $\tau = 0.80$**（`0.71–0.93`）。
 - **为什么仅靠离散 `[1–4]` 分不够**：6 篇真实 RSS 2026 论文里有 4 篇离散评分完全撞在 `Hyp = 4/4, Feas = 3/4`（Award vs. Regular 离散分 `AUC = 0.500`），而连续 Plackett-Luce $\Delta_{\text{PL}}$ 在它们之间拉出了 **`7.6` 个对数单位**的清晰梯度（`+6.40` *NeuralActuator* > `+5.88` *CAP* > `+4.63` *FlashSAC* > `+2.65` *SimToolReal* > `-0.63` *CRAFT* > `-1.17` *Muninn*）。
 - *†如实披露（零挑拣）：* *Muninn* 为轨迹扩散采样加速论文，在偏重接触式操作的 `learned_policy` 对比池中因质疑方标出校准假设风险而落在 `边缘`（`-1.17`）；全部 9 篇结果完整透明公开。
+- **高难逼真负对照（`v0.7.0`，[`benchmarks/hard_weak_controls/`](benchmarks/hard_weak_controls/)）：** 针对社区反馈“基础弱对照过于明显”，`v0.7.0` 新增 3 篇仿真实顶会拒稿/撤稿模式的高难负样本（混杂不公平基线的 VLA、运行时退化为欧氏 MSE 的花哨流形数学壳、绿幕硬编码脆弱系统），即使在**无同行池纯单篇模式**下也全部命中 **`REJECT`（3/3，每篇检出 6–8 项高危阻断硬伤）**。
+
+## 已知行为与使用建议（Known Behaviors）
+
+- **Full Paper 选 5 页 vs. 全文 vs. 精压 5 页 Stage 1 稿：** 单篇角色评审始终读入 100% 完整盲稿正文（`View: full`），但同赛道对比为了在“零 AI 重写”前提下兼顾 5 页稿与长文，默认采用章节对齐原句抽取（`--views extractive`）+ 5 关键页去码看图（`--vision-cohort`）。即便 `v0.7.0` 已将长文抽取覆盖拉升至正文全段（`98%–100%`），12–30 页完整长文经 5 页选图后的信息密度仍不等同于作者精心压缩的 5 页 Stage 1 版本。若你直接拿完整长文自测，建议加上 `--views full`（或 `--views extractive full`）并调高 `--max-image-pages 10`。
+- **混合型 Systems 论文归类（`--track`）：** `v0.7.0` 已显著扩充 `system_integration` 词库与多子系统集成加权（覆盖仿真平台/Playground、全栈/辅助/遥操作/野外系统等），并提供 `--track <track>` 手动覆写参数；若你的论文横跨硬件+学习+系统，建议用 `--track system_integration` 显式锁定赛道。
+- **高难拒稿判定边界：** `v0.7.0` 补齐了决策树在 `2/3`、`3/2` 及被多项高危 `stage1_blocking` 狂喷时仍给 `BORDERLINE` 的漏洞，并强化了 Skeptic/AC 底端 `1/4` 与 `2/4` 校准。建议有条件的作者结合本地 OpenReview 撤稿/拒稿论文做进一步压力测试（详见 [`benchmarks/README.md`](benchmarks/README.md)）。
 
 ---
 

@@ -250,10 +250,60 @@ def test_same_track_filter_excludes_sensor_only_paper(candidate):
     ("SLAM and pose estimation", "perception_estimation"),
     ("Collision-free motion planning", "planning_motion"),
     ("System integration for field deployment", "system_integration"),
+    ("MuJoCo Playground", "system_integration"),
     ("Unspecified contribution", "unknown"),
 ])
 def test_taxonomy(title, expected):
     assert classify_contribution(title, "").primary_type == expected
+
+
+def test_systems_papers_classify_with_opaque_filenames_without_misclassifying_other_tracks():
+    feast_body = (
+        "FEAST: A Flexible Mealtime-Assistance System Tackling In-the-Wild Personalization\n\n"
+        "Abstract\nWe present FEAST, an assistive robotic system for personalized mealtime "
+        "assistance in the wild. Our full-stack system architecture integrates RGB-D object "
+        "detection and pose estimation, collision-free motion planning, compliant gripper "
+        "actuation, and learned policy adaptation across real-world deployment trials."
+    )
+    mujoco_body = (
+        "MuJoCo Playground: An Open-Source Framework for GPU-Accelerated Robot Learning\n\n"
+        "Abstract\nWe introduce MuJoCo Playground, an open-source GPU physics simulator and "
+        "benchmark suite for quadruped, humanoid, and dexterous hand reinforcement learning "
+        "with real-time simulation pipelines, perception modules, and real-world deployment."
+    )
+    mobile_manip_body = (
+        "Full-Stack Autonomous Mobile Manipulation System for Household Environments\n\n"
+        "Abstract\nWe develop an integrated robotic system combining SLAM, trajectory "
+        "optimization, visuomotor diffusion policy skills, and a cable-driven gripper for "
+        "autonomous domestic deployment in unstructured homes."
+    )
+    for title, body in (
+        ("paper_042", feast_body),
+        ("FEAST: A Flexible Mealtime-Assistance System Tackling In-the-Wild Personalization", feast_body),
+        ("paper_042", mujoco_body),
+        ("MuJoCo Playground", mujoco_body),
+        ("paper_042", mobile_manip_body),
+    ):
+        assert classify_contribution(title, body).primary_type == "system_integration"
+
+    policy_body = (
+        "Force-Grounded Diffusion Policy for Contact-Rich Manipulation\n\n"
+        "Abstract\nWe train a visuomotor diffusion policy via imitation learning with action "
+        "chunking and fingertip tactile feedback, evaluated on a real robot platform."
+    )
+    hand_body = (
+        "A Tendon-Driven Dexterous Robotic Hand for In-Hand Manipulation\n\n"
+        "Abstract\nWe present an underactuated cable-driven mechanical hand design with novel "
+        "linkages and compliant actuation validated in a physics simulator."
+    )
+    control_body = (
+        "Certifiable Nonlinear Control with Lyapunov Barrier Functions and Reachable Tubes\n\n"
+        "Abstract\nWe derive formal stability guarantees and safe control barrier certificates "
+        "for model predictive control on an autonomous mobile platform."
+    )
+    assert classify_contribution("paper_042", policy_body).primary_type == "learned_policy"
+    assert classify_contribution("paper_042", hand_body).primary_type == "hardware_mechanism"
+    assert classify_contribution("paper_042", control_body).primary_type == "control_theory"
 
 
 def test_pool_is_reaudited_after_final_selection(candidate):
@@ -309,6 +359,70 @@ def test_section_headings_guide_selection_without_counting_empty_sections():
         ("hypothesis", "Contact reduces drift."), ("preliminary_evidence", "Errors fell."),
     ]
     assert "limitations_and_plan" in pack.missing_categories
+
+
+def test_extractive_full_paper_prioritizes_method_equations_and_experiment_tables():
+    intro_problem = "Contact-rich dexterous manipulation remains difficult under slip and occlusion."
+    intro_mech_fluff = (
+        "We propose a general framework for robotic tasks across diverse environments. " * 70
+    )
+    intro_ev_fluff = (
+        "Preliminary results show promising outcomes across varied everyday scenes. " * 70
+    )
+    method_prose = (
+        "Our modular software pipeline connects perception buffers to execution threads cleanly. " * 60
+    )
+    method_eq = (
+        "Algorithm 1 optimizes the contact dynamics loss L(theta) = ||tau - J(q)^T f||^2 + lambda * V(x)."
+    )
+    method_thm = (
+        "Theorem 1 bounds controller tracking error under bounded kinematics uncertainty."
+    )
+    exp_prose = (
+        "We conducted evaluation sessions across tabletop workspaces with standardized object sets. " * 55
+    )
+    exp_table = (
+        "Table 1: Our controller achieves 94.2% ± 1.8% success across 40 trials at 100 Hz, "
+        "outperforming the baseline (68.0%) by 1.4x with 8.5 ms latency."
+    )
+    exp_ablation = (
+        "Fig. 2 ablation removes force sensing and degrades accuracy by 3.4 cm."
+    )
+    limitations = (
+        "Limitations include single-arm reachability; we plan bimanual experiments in Stage 2."
+    )
+    body = (
+        "## Introduction\n"
+        f"{intro_problem}\n\n{intro_mech_fluff}\n\n{intro_ev_fluff}\n\n"
+        "We hypothesize that closed-loop force projection lowers slip error.\n\n"
+        "Unlike prior work, we couple tactile force feedback directly in the objective.\n\n"
+        "## Method\n"
+        f"{method_prose}\n\n{method_eq}\n\n{method_thm}\n\n"
+        "## Experiments\n"
+        f"{exp_prose}\n\n{exp_table}\n\n{exp_ablation}\n\n"
+        "## Limitations\n"
+        f"{limitations}\n"
+    )
+    assert len(intro_mech_fluff) > 4400 and len(intro_ev_fluff) > 4000
+    assert len(method_prose) > 4400 and len(exp_prose) > 4000
+    pack = build_evidence_pack(manuscript("long_paper", "Full Paper", body), view="extractive")
+    assert pack.missing_categories == []
+    mech_text = "\n".join(s.text for s in pack.snippets if s.category == "mechanism")
+    ev_text = "\n".join(s.text for s in pack.snippets if s.category == "preliminary_evidence")
+    assert method_eq in mech_text and method_thm in mech_text
+    assert exp_table in ev_text and exp_ablation in ev_text
+    assert "We propose a general framework" not in mech_text
+    assert "Preliminary results show promising outcomes" not in ev_text
+    assert len(mech_text.replace("\n", "")) <= 4400
+    assert len(ev_text.replace("\n", "")) <= 4000
+    prev_end = 0
+    for idx, snippet in enumerate(pack.snippets, start=1):
+        start, end = snippet.char_span
+        assert snippet.evidence_id == f"E{idx:03d}"
+        assert start >= prev_end
+        assert body[start:end] == snippet.text
+        assert hashlib.sha256(snippet.text.encode("utf-8")).hexdigest() == snippet.content_sha256
+        prev_end = end
 
 
 def test_windows_unicode_paths(tmp_path, monkeypatch):

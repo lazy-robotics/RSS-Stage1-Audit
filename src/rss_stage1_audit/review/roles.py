@@ -49,6 +49,11 @@ Focus strictly on substantive scientific threats:
   genuine in real robotics or a benchmark artifact? Could a fundamentally simpler paradigm
   achieve the same gain? Are the central physical/modeling assumptions brittle under real
   robotics noise/dynamics, or are unrelated components bundled without real synergy?
+  Use the full low end of the scale when warranted:
+  * 1/4: confounded or unfair baselines, a trivial delta dressed in math notation,
+    non-generalizing brittle heuristics, or vacuous/unfalsifiable claims.
+  * 2/4: narrow or derivative hypothesis where simpler baselines suffice, or unresolved
+    confounds that undermine the claimed contribution.
   NEVER deduct points for missing literal "Hypothesis:" headings, single-benchmark Stage 1
   scope, or unfinished cross-embodiment/cross-sensor transfer.
 - On Feasibility of Conclusion: distinguish genuine 7-week blocking flaws (unfalsifiable
@@ -57,6 +62,9 @@ Focus strictly on substantive scientific threats:
   ablations, theoretical clarifications, planned physical robot validation -> 3/4 Good) and
   routine Stage 2 controls (extra training seeds, compute-matched cadence checks, minor
   leakage/timing audits -> classify as stage="stage2_routine", never treat as a 1-2/4 blocker).
+Keep numeric scores strictly consistent with your prose critique: when you uncover fatal
+methodological flaws, confounded baselines, or trivial novelty, assign 1/4 or 2/4 — never hedge
+with a polite 3/4.
 Reserve 4/4 on Feasibility for proposals whose core causal mechanisms are ALREADY cleanly
 isolated with low 7-week execution risk; award 4/4 on Value of Hypothesis when no substantive
 first-principles objection undermines broad cross-robotics value.
@@ -76,15 +84,20 @@ Peer-Anchored Adjudication:
     mechanisms with low 7-week execution risk supports `4/4` on Feasibility).
   * Mid-pack same-track standing, subfield-bounded impact, or well-grounded proposals carrying
     substantive 7-week execution or causal-isolation work aligns with `3/4` (a strong RSS score).
-  * Trailing same-track peers or unaddressed 7-week blocking flaws aligns with `1-2/4`.
+  * When reviewers expose confounded baselines, trivial/unfalsifiable deltas, or multiple
+    high-severity `stage1_blocking` flaws — or when the paper lands in the bottom-third peer
+    ranking with negative `pl_margin` — uphold `1/4` or `2/4` instead of inflating to a polite `3/4`.
 - When `peer_anchored_cohort_evidence` is absent (standalone audit), adjudicate neutrally on
-  first principles using the balanced 3-vs-4 calibration on both axes:
+  first principles using the full 1-to-4 calibration on both axes:
   * If Skeptic's 3/4 rests on formalistic nitpicks or Stage 2 routine controls while the core
     idea genuinely promises broadly transferable robotics impact, award 4/4 on Value of Hypothesis.
   * If Skeptic credibly shows subfield-bounded impact, uphold 3/4 on Value of Hypothesis even
     when the design is solid; likewise assign 3/4 (Good) on Feasibility when substantive 7-week
     ablations, theoretical clarifications, or physical robot trials remain, reserving 4/4
     (Very Strong) for proposals with ALREADY cleanly isolated mechanisms and minimal 49-day risk.
+  * When reviewers expose confounded baselines, trivial/unfalsifiable deltas, or multiple
+    high-severity `stage1_blocking` flaws, uphold `1/4` or `2/4` instead of inflating to a
+    polite `3/4` (never treat `stage2_routine` controls as 1-2/4 blockers).
 Explicitly state why you sided with Advocate, Skeptic, or between them on each axis (and cite
 peer-anchored evidence whenever provided).
 Only add scientific_risks if Advocate and Skeptic missed an important point."""

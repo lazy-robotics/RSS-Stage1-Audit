@@ -8,8 +8,8 @@ from ..schema import EvidenceCategory, EvidencePack, EvidenceSnippet, View
 from .blind import BlindedDocument
 
 _BUDGETS: dict[EvidenceCategory, int] = {
-    "problem": 1800, "hypothesis": 2400, "mechanism": 3600, "delta": 1800,
-    "preliminary_evidence": 3200, "limitations_and_plan": 2000,
+    "problem": 1800, "hypothesis": 2400, "mechanism": 4400, "delta": 1800,
+    "preliminary_evidence": 4000, "limitations_and_plan": 2000,
 }
 _CUES: dict[EvidenceCategory, re.Pattern[str]] = {
     "limitations_and_plan": re.compile(
@@ -31,6 +31,21 @@ _CUES: dict[EvidenceCategory, re.Pattern[str]] = {
         r"\b(abstract|introduction|motivation|background|problems?|challenges?|"
         r"remains? difficult|we (?:address|study|investigate))\b", re.I),
 }
+_EVIDENCE_DENSITY = re.compile(
+    r"%|±|\bfig\.|\b(?:table\s+\d+|\d+(?:\.\d+)?x|ablations?|baselines?|outperform\w*|trials?)\b|"
+    r"(?:\b|\d)(?:hz|ms|cm)\b",
+    re.I,
+)
+_MECHANISM_SPECIFICITY = re.compile(
+    r"=|\b(?:algorithms?|theorems?|lemmas?|equations?|loss(?:es)?|objectives?|dynamics|"
+    r"controllers?|kinematics)\b",
+    re.I,
+)
+_HYPOTHESIS_CUES = re.compile(
+    r"\b(?:hypothes\w*|falsifi\w*|we (?:claim|predict|posit|conjecture)|central thesis|"
+    r"core (?:claim|hypothesis))\b",
+    re.I,
+)
 _HEADING = re.compile(
     r"^[ \t]*(?:(?:#{1,6}[ \t]+|(?:[IVX]+|\d+(?:\.\d+)*)\.?[ \t]+)[^\n.!?]{1,80}|"
     r"abstract|introduction|motivation|problem(?: statement)?|hypothesis|methods?|"
@@ -45,10 +60,23 @@ def _category(chunk: str) -> EvidenceCategory | None:
     return next((key for key, cue in _CUES.items() if cue.search(chunk)), None)
 
 
-def _spans(text: str) -> Iterator[tuple[int, int, EvidenceCategory]]:
+def _priority(
+    chunk: str, category: EvidenceCategory, section: EvidenceCategory | None
+) -> float:
+    score = 3.0 if section == category else 0.0
+    if category == "preliminary_evidence" and _EVIDENCE_DENSITY.search(chunk):
+        score += 1.5
+    elif category == "mechanism" and _MECHANISM_SPECIFICITY.search(chunk):
+        score += 1.0
+    elif category == "hypothesis" and _HYPOTHESIS_CUES.search(chunk):
+        score += 0.5
+    return score
+
+
+def _spans(text: str) -> Iterator[tuple[int, int, EvidenceCategory, EvidenceCategory | None]]:
     """Explicit sentence cues take precedence over a section's default category."""
     start = 0
-    section = None
+    section: EvidenceCategory | None = None
     for heading in _HEADING.finditer(text):
         yield from _paragraphs(text, start, heading.start(), section)
         section = _category(heading[0])
@@ -58,13 +86,13 @@ def _spans(text: str) -> Iterator[tuple[int, int, EvidenceCategory]]:
 
 def _paragraphs(
     text: str, start: int, end: int, section: EvidenceCategory | None
-) -> Iterator[tuple[int, int, EvidenceCategory]]:
+) -> Iterator[tuple[int, int, EvidenceCategory, EvidenceCategory | None]]:
     for boundary in _BOUNDARY.finditer(text, start, end):
         chunk = text[start:boundary.start()].strip()
         category = _category(chunk) or section
         if chunk and category:
             offset = text.index(chunk, start, boundary.start())
-            yield offset, offset + len(chunk), category
+            yield offset, offset + len(chunk), category, section
         start = boundary.end()
 
 
@@ -83,18 +111,36 @@ def build_evidence_pack(doc: BlindedDocument, view: View = "extractive") -> Evid
         raise ValueError(f"Unknown evidence view: {view}")
     text = doc.blind_text
     snippets: list[EvidenceSnippet] = []
-    remaining = _BUDGETS.copy()
     seen: set[EvidenceCategory] = set()
-    for start, end, category in _spans(text):
-        if remaining[category] == 0:
-            continue
+    by_category: dict[EvidenceCategory, list[tuple[float, int, int]]] = {
+        cat: [] for cat in _BUDGETS
+    }
+    for start, end, category, section in _spans(text):
         seen.add(category)
         if view == "extractive":
-            end = min(end, start + remaining[category])
-            snippets.append(_snippet(text, start, end, category, len(snippets) + 1))
-            remaining[category] -= end - start
+            by_category[category].append(
+                (_priority(text[start:end], category, section), start, end)
+            )
 
-    if view == "full" and text:
+    if view == "extractive":
+        selected: list[tuple[int, int, EvidenceCategory]] = []
+        for category, items in by_category.items():
+            if not items:
+                continue
+            remaining = _BUDGETS[category]
+            for _, start, end in sorted(items, key=lambda item: (-item[0], item[1])):
+                if remaining <= 0:
+                    break
+                clipped_end = min(end, start + remaining)
+                if clipped_end > start:
+                    selected.append((start, clipped_end, category))
+                    remaining -= clipped_end - start
+        selected.sort(key=lambda item: item[0])
+        snippets = [
+            _snippet(text, start, end, category, index)
+            for index, (start, end, category) in enumerate(selected, start=1)
+        ]
+    elif text:
         # One contiguous source record. Its category is only an index into the pack.
         first = next((key for key in _BUDGETS if key in seen), "problem")
         snippets.append(_snippet(text, 0, len(text), first, 1))
