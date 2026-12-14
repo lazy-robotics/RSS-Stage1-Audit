@@ -12,7 +12,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-1d4ed8.svg)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0d9488.svg)](LICENSE)
 [![Protocol: RSS 2027 Stage 1](https://img.shields.io/badge/RSS%202027-Stage%201%20%285%2B1p%20%C2%B7%201--4%20Two--Axis%29-007568.svg)](protocols/rss2027_stage1/rubric.yaml)
-[![Tests: 121 Passed](https://img.shields.io/badge/tests-121%20passed-15803d.svg)](tests/)
+[![Tests: 123 Passed](https://img.shields.io/badge/tests-123%20passed-15803d.svg)](tests/)
 [![Agent Skill](https://img.shields.io/badge/Agent%20Skill-Codex%20%C2%B7%20Claude%20%C2%B7%20Gemini%20%C2%B7%20Cursor-7c3aed.svg)](#1-use-directly-with-your-ai-agent-recommended)
 
 </div>

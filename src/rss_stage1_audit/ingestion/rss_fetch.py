@@ -78,6 +78,8 @@ def _track_bonus(
     peer_primary = paper_profile.primary_type
     if ContributionType.UNKNOWN in (cand_primary, peer_primary):
         return 0.0
+    if not strict_same_track:
+        return 0.0
     if peer_primary == cand_primary:
         return 0.35
     if (
@@ -85,7 +87,7 @@ def _track_bonus(
         or peer_primary in candidate_profile.secondary_types
     ):
         return 0.15
-    return -0.15 if strict_same_track else 0.0
+    return -0.15
 
 
 def prefilter_program_papers(

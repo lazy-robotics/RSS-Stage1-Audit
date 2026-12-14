@@ -650,3 +650,27 @@ def test_search_arxiv_pdf_url_id_conversion_secondary_query_and_rate_limit(monke
     clock[0] += 0.25
     assert search_arxiv_pdf_url(title, min_interval=1.0) == "https://arxiv.org/pdf/2602.54321v2.pdf"
     assert sleeps == [pytest.approx(0.75)]
+
+
+def test_prefilter_allow_cross_track_ignores_same_track_bonus():
+    cand_title = "Reinforcement Learning Policy for Modular Climbing Morphology"
+    cand_text = (
+        "We train a reinforcement learning policy for modular climbing robot morphology "
+        "and topology reconfiguration across stair obstacles."
+    )
+    cand_profile = classify_contribution(cand_title, cand_text)
+    assert cand_profile.primary_type == "learned_policy"
+
+    close_cross = _paper(2026, "10", "Modular Climbing Robot Morphology Actuator Mechanism Design")
+    far_same = _paper(2026, "11", "Diffusion Policy for Kitchen Laundry Folding")
+
+    strict_top = prefilter_program_papers(
+        cand_title, cand_text, cand_profile, [close_cross, far_same], top_n=1, strict_same_track=True,
+    )
+    assert [p.paper_id for p in strict_top] == ["11"]
+
+    cross_top = prefilter_program_papers(
+        cand_title, cand_text, cand_profile, [close_cross, far_same], top_n=1, strict_same_track=False,
+    )
+    assert [p.paper_id for p in cross_top] == ["10"]
+

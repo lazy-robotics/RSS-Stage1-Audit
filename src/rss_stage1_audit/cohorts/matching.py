@@ -116,7 +116,10 @@ def select_and_audit_cohort(
             else:
                 eligible.append(peer)
 
-    eligible.sort(key=lambda peer: (-peer.rank_score, peer.doc.doc_id))
+    if strict_same_track:
+        eligible.sort(key=lambda peer: (-peer.rank_score, peer.doc.doc_id))
+    else:
+        eligible.sort(key=lambda peer: (-peer.similarity, -peer.alignment, peer.doc.doc_id))
     adjacent.sort(key=lambda peer: (-peer.similarity, peer.doc.doc_id))
     selected = eligible[:k]
     return CohortSelection(selected, adjacent, excluded, audit_cohort(selected))

@@ -611,3 +611,38 @@ def test_claude_and_gemini_cli_retry_and_missing_binary(provider_cls, module_pat
             provider.complete("prompt")
         assert run.call_count == 1
         assert run.call_args.args[0][0] == cli_name
+
+
+def test_allow_cross_track_ranks_by_pure_similarity_not_track_bonus():
+    cand = manuscript(
+        "cand",
+        "Reinforcement learning policy for modular climbing morphology",
+        "We train a reinforcement learning policy for modular climbing robot morphology "
+        "topology reconfiguration across stair and doorway obstacles. " * 10,
+    )
+    cand_profile = classify_contribution(cand.title, cand.blind_text)
+    assert cand_profile.primary_type == "learned_policy"
+
+    # Cross-track peer with much higher topical overlap (modular climbing morphology).
+    close_hw = manuscript(
+        "close_hw",
+        "Modular climbing robot linkage and tendon actuator mechanism",
+        "Modular climbing robot morphology topology reconfiguration across stair and doorway "
+        "obstacles using tendon actuator linkages and mechanical hand design. " * 10,
+    )
+    # Same-track peer with low topical overlap (unrelated kitchen policy).
+    far_policy = manuscript(
+        "far_policy",
+        "Diffusion policy for kitchen cup wiping",
+        "We train a visuomotor diffusion policy with imitation learning for pouring coffee "
+        "and wiping kitchen mugs. " * 10,
+    )
+    assert classify_contribution(close_hw.title, close_hw.blind_text).primary_type == "hardware_mechanism"
+    assert classify_contribution(far_policy.title, far_policy.blind_text).primary_type == "learned_policy"
+
+    strict = select_and_audit_cohort(cand, cand_profile, [close_hw, far_policy], k=1, strict_same_track=True)
+    assert [p.doc.doc_id for p in strict.selected_peers] == ["far_policy"]
+
+    cross = select_and_audit_cohort(cand, cand_profile, [close_hw, far_policy], k=1, strict_same_track=False)
+    assert [p.doc.doc_id for p in cross.selected_peers] == ["close_hw"]
+
