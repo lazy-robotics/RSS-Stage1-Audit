@@ -12,11 +12,15 @@ from pydantic import ValidationError
 from pypdf import PdfWriter
 
 from rss_stage1_audit.cohorts.matching import select_and_audit_cohort
+from rss_stage1_audit.cohorts.similarity import (
+    ROBOTICS_STOPWORDS, compute_topical_similarities, detect_domain_tags, domain_overlap,
+)
 from rss_stage1_audit.cohorts.taxonomy import classify_contribution
 from rss_stage1_audit.evidence.blind import BlindedDocument, blind_document
 from rss_stage1_audit.evidence.extract import build_evidence_pack
 from rss_stage1_audit.ingestion.pdf import (
-    check_stage1_page_budget, load_document, run_deterministic_arithmetic_checks,
+    check_stage1_page_budget, extract_retrieval_title, load_document,
+    run_deterministic_arithmetic_checks,
 )
 from rss_stage1_audit.ingestion.program_index import load_manifest, parse_program_index, save_manifest
 from rss_stage1_audit.protocol import (
@@ -645,4 +649,261 @@ def test_allow_cross_track_ranks_by_pure_similarity_not_track_bonus():
 
     cross = select_and_audit_cohort(cand, cand_profile, [close_hw, far_policy], k=1, strict_same_track=False)
     assert [p.doc.doc_id for p in cross.selected_peers] == ["close_hw"]
+
+
+def test_topical_similarity_and_domain_tags_prefer_embodiment_over_boilerplate():
+    assert "robot" in ROBOTICS_STOPWORDS and "framework" in ROBOTICS_STOPWORDS
+    assert "world" not in ROBOTICS_STOPWORDS and "real" not in ROBOTICS_STOPWORDS
+    assert "quadrotor" not in ROBOTICS_STOPWORDS and "simulator" not in ROBOTICS_STOPWORDS
+
+    assert "aerial_quadrotor" in detect_domain_tags("Agile Quadrotor Racing via UAV Flight Control")
+    assert "legged_quadruped" in detect_domain_tags("Perceptive Quadruped Parkour over Footholds")
+    assert "surgical_medical" in detect_domain_tags("Autonomous Surgical Suturing on Deformable Tissues")
+    assert "simulator_sim2real" in detect_domain_tags("Differentiable GPU Physics Simulator for Sim-to-Real")
+    assert domain_overlap(frozenset(), frozenset({"aerial_quadrotor"})) == 0.0
+    assert domain_overlap(frozenset({"aerial_quadrotor"}), frozenset({"aerial_quadrotor"})) == 1.0
+
+    query = (
+        "Agile Quadrotor Flight Control. We propose a novel generalizable robot framework "
+        "for fast autonomous drone flight with experimental results."
+    )
+    peers = [
+        "A Novel Generalizable Robot Framework with Fast Experimental Results for Diverse Tasks",
+        "Vision-Based Autonomous UAV Flight Control for High-Speed Quadrotor Racing",
+        "Autonomous Surgical Grasping and Suturing of Deformable Soft Tissues",
+        "Quadruped Legged Locomotion Parkour over Rough Terrain",
+        "GPU-Accelerated Differentiable Physics Simulator for Sim-to-Real Transfer",
+    ]
+    scores = compute_topical_similarities(query, peers, domain_weight=0.22)
+    assert len(scores) == len(peers)
+    assert all(0.0 <= s <= 1.0 for s in scores)
+    # True aerial/quadrotor peer must decisively outscore generic robotics boilerplate and other subfields.
+    assert scores[1] > scores[0] + 0.15
+    assert scores[1] > scores[2] and scores[1] > scores[3] and scores[1] > scores[4]
+
+    # Empty vocabulary and no domain tags degrades cleanly to zero.
+    assert compute_topical_similarities("the robot method framework", ["the novel system", "prior work"]) == [0.0, 0.0]
+    assert compute_topical_similarities(query, []) == []
+
+
+def test_extract_retrieval_title_strips_authors_affiliations_and_venues():
+    pdf_header = (
+        "arXiv:2601.12345v1 [cs.RO] 12 Jan 2026\n"
+        "Proceedings of RSS 2026\n"
+        "Agile Quadrotor Flight via Residual\n"
+        "Dynamics Learning\n"
+        "Alice Smith1, Bob Jones2\n"
+        "1 ETH Zurich, 2 MIT CSAIL\n"
+        "alice@ethz.ch  https://github.com/team/quad\n\n"
+        "Abstract\n"
+        "We study agile quadrotor flight under wind disturbances."
+    )
+    extracted = extract_retrieval_title(pdf_header, fallback="draft_v2")
+    assert extracted == "Agile Quadrotor Flight via Residual Dynamics Learning"
+    for leak in ("Alice", "Bob", "ETH", "MIT", "@", "github", "arXiv", "RSS"):
+        assert leak not in extracted
+
+    single_author_pdf = (
+        "Perceptive Quadruped Parkour over Rough Terrain\n"
+        "Alice Smith\n"
+        "Department of Mechanical Engineering, Stanford University\n"
+        "Abstract\n"
+        "We train a legged locomotion controller."
+    )
+    extracted_single = extract_retrieval_title(single_author_pdf, fallback="paper_01")
+    assert extracted_single == "Perceptive Quadruped Parkour over Rough Terrain"
+    assert "Alice" not in extracted_single and "Stanford" not in extracted_single
+
+    comma_and_authors = (
+        "RRT* Kinodynamic Motion Planning for Manipulators\n"
+        "Alice Smith and Bob Jones\n"
+        "Introduction\n"
+        "We analyze sampling-based motion planning."
+    )
+    assert extract_retrieval_title(comma_and_authors, fallback="p001") == (
+        "RRT* Kinodynamic Motion Planning for Manipulators"
+    )
+
+    markdown_doc = (
+        "# Visuotactile Diffusion Policy for Dexterous Grasping\n"
+        "Alice Smith, Bob Jones, Carol Lee\n"
+        "## Abstract\n"
+        "We propose a contact-grounded visuotactile policy."
+    )
+    extracted_md = extract_retrieval_title(markdown_doc, fallback="notes")
+    assert extracted_md == "Visuotactile Diffusion Policy for Dexterous Grasping"
+    assert "Alice" not in extracted_md and "Carol" not in extracted_md
+
+    venue_titled = "RSS 2026: Differentiable Physics Simulator for Soft Robots\nAnonymous Authors\nAbstract\nBody."
+    assert extract_retrieval_title(venue_titled, fallback="sim") == (
+        "Differentiable Physics Simulator for Soft Robots"
+    )
+
+    # Body-only text without heading or single-word title safely falls back.
+    assert extract_retrieval_title("## Abstract\nWe study tactile manipulation.", fallback="fallback_title") == "fallback_title"
+    assert extract_retrieval_title("Title\nAlice Smith, University of Example\nAbstract\nBody.", fallback="fallback_title") == "fallback_title"
+    assert extract_retrieval_title("We propose a general robotic method across diverse tasks. " * 10, fallback="fallback_title") == "fallback_title"
+
+
+def test_select_and_audit_cohort_uses_candidate_retrieval_title_for_embodiment():
+    # Candidate has opaque filename stem "draft_v2", but retrieval title identifies quadruped locomotion.
+    cand = manuscript(
+        "draft_v2",
+        "draft_v2",
+        "We train a reinforcement learning policy for agile terrain traversal with depth sensing "
+        "and sim-to-real transfer across irregular step obstacles. " * 8,
+    )
+    retrieval_title = "Perceptive Quadruped Parkour Locomotion Policy"
+    cand_profile = classify_contribution(retrieval_title, cand.blind_text)
+    assert cand_profile.primary_type == "learned_policy"
+
+    quadruped_peer = manuscript(
+        "quad_peer",
+        "Sim-to-Real Reinforcement Learning Policy for Quadruped Parkour Locomotion",
+        "We train a reinforcement learning policy for quadruped parkour locomotion and foothold "
+        "tracking over irregular terrain obstacles with depth sensing. " * 8,
+    )
+    kitchen_peer = manuscript(
+        "kitchen_peer",
+        "Visuomotor Diffusion Policy for Kitchen Cloth Folding",
+        "We train a visuomotor diffusion policy via imitation learning for folding laundry "
+        "and wiping tabletop surfaces with a parallel gripper. " * 8,
+    )
+    cohort = select_and_audit_cohort(
+        cand,
+        cand_profile,
+        [kitchen_peer, quadruped_peer],
+        k=2,
+        strict_same_track=True,
+        candidate_retrieval_title=retrieval_title,
+    )
+    assert [p.doc.doc_id for p in cohort.selected_peers] == ["quad_peer", "kitchen_peer"]
+    assert cohort.selected_peers[0].similarity > cohort.selected_peers[1].similarity + 0.15
+
+
+def test_pipeline_warns_on_low_similarity_and_sparse_strict_cohort(tmp_path):
+    from rss_stage1_audit.pipeline import run_stage1_audit
+    from rss_stage1_audit.providers import BaseProvider, ProviderResponse
+
+    class _MinimalProvider(BaseProvider):
+        execution_mode = ExecutionMode.LOCAL_OFFLINE
+        model = "stub"
+
+        def complete(self, prompt, image_paths=()):
+            if "Role: Charter Planner" in prompt:
+                return ProviderResponse(json.dumps({"extension_charter": []}), self.model, self.execution_mode, False)
+            if "Bidirectional pairwise" in prompt:
+                return ProviderResponse(
+                    json.dumps({
+                        "hypothesis_outcome": "EQUIVALENT",
+                        "feasibility_outcome": "EQUIVALENT",
+                        "summary": "Comparable scope.",
+                    }),
+                    self.model, self.execution_mode, False,
+                )
+            rating = {
+                "status": "SCORED", "score": 3, "justification": "Grounded.",
+                "why_not_higher": "Limited.", "counterarguments": ["Scope."],
+                "evidence_quotes": ["quadrotor"],
+            }
+            payload = {
+                "value_of_hypothesis": rating,
+                "feasibility_of_conclusion": rating,
+                "scientific_risks": [],
+                "key_strengths": ["Clear hypothesis"],
+                "notes": "Consistent.",
+            }
+            if "Role: Advocate" in prompt:
+                payload["hypothesis_card"] = {
+                    "core_hypothesis": "Residual dynamics improve quadrotor racing.",
+                    "falsification_criterion": "No lap-time gain.",
+                    "negative_result_value": "Bounds aerodynamic modeling benefit.",
+                    "impact_scope": "limited_subfield",
+                    "adoption_potential_summary": "Aerial robotics.",
+                }
+            return ProviderResponse(json.dumps(payload), self.model, self.execution_mode, False)
+
+    draft = tmp_path / "draft_v2.md"
+    draft.write_text(
+        "# Agile Quadrotor Flight Policy under Aerodynamic Drag\n"
+        "Alice Smith, ETH Zurich\n"
+        "## Abstract\n"
+        "We train a reinforcement learning policy for high-speed quadrotor drone racing "
+        "under aerodynamic drag and motor saturation constraints. " * 6,
+        encoding="utf-8",
+    )
+    refs_dir = tmp_path / "refs"
+    refs_dir.mkdir()
+    # One unrelated same-track policy peer -> low mean similarity AND sparse strict cohort (1/6).
+    (refs_dir / "kitchen_policy.md").write_text(
+        "## Abstract\n"
+        "We train a visuomotor diffusion policy via imitation learning for folding laundry "
+        "and sorting kitchen silverware on a tabletop workspace. " * 8,
+        encoding="utf-8",
+    )
+    # Adjacent cross-track peer excluded under strict_same_track=True.
+    (refs_dir / "tactile_sensor.md").write_text(
+        "## Abstract\n"
+        "We present an optical tactile fingertip sensor design and calibration array using "
+        "elastomer taxels and photodiodes for force sensing. " * 8,
+        encoding="utf-8",
+    )
+
+    review = run_stage1_audit(
+        draft,
+        _MinimalProvider(),
+        refs_dir=refs_dir,
+        k=6,
+        strict_same_track=True,
+        listwise_perms=0,
+        workers=1,
+    )
+    assert review.audit.cohort_mean_similarity is not None
+    assert review.audit.cohort_mean_similarity < 0.12
+    assert any("Low peer topical similarity" in w for w in review.audit.warnings)
+    assert any("strict same-track peers matched" in w for w in review.audit.warnings)
+
+
+def test_select_and_audit_cohort_excludes_same_title_and_near_duplicate_self():
+    cand_body = (
+        "We train a fast off-policy reinforcement learning actor-critic policy with batch "
+        "normalization, inverted residual blocks, and weight normalization for high-dimensional "
+        "humanoid and quadruped robot control tasks across 25 benchmarks. " * 12
+    )
+    cand = manuscript("cand_local", "cand_local", cand_body)
+    retrieval_title = "Fast Off-Policy Actor-Critic for High-Dimensional Robot Control"
+    cand_profile = classify_contribution(retrieval_title, cand.blind_text)
+    assert cand_profile.primary_type == "learned_policy"
+
+    # Case 1: Same normalized title (different punctuation/spacing) with slightly different text.
+    same_title_copy = manuscript(
+        "p099.pdf",
+        "Fast Off Policy Actor Critic for High Dimensional Robot Control",
+        "Alternative proceedings abstract for our reinforcement learning actor-critic policy. " * 10,
+    )
+    # Case 2: Different filename/title stem, near-identical long body (arXiv vs camera-ready cut).
+    near_dup_copy = manuscript(
+        "arxiv_copy.pdf",
+        "arxiv_copy",
+        cand_body + " Additional footnote on hardware telemetry logging.",
+    )
+    distinct_peer = manuscript(
+        "other_policy.pdf",
+        "Visuomotor Diffusion Policy for Tactile Manipulation",
+        "We train a visuomotor diffusion policy via imitation learning for contact-rich "
+        "tabletop manipulation with fingertip tactile feedback. " * 12,
+    )
+    cohort = select_and_audit_cohort(
+        cand,
+        cand_profile,
+        [same_title_copy, near_dup_copy, distinct_peer],
+        k=5,
+        strict_same_track=True,
+        candidate_retrieval_title=retrieval_title,
+    )
+    assert [p.doc.doc_id for p in cohort.selected_peers] == ["other_policy.pdf"]
+    assert cohort.excluded.get("p099.pdf") == "self or duplicate"
+    assert cohort.excluded.get("arxiv_copy.pdf") == "self or duplicate"
+
+
 

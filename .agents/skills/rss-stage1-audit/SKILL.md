@@ -34,12 +34,13 @@ Verify `extraction_valid`, `blinding_passed`, `page_budget_warning`, and `determ
 
 ### 2. Fetch Same-Track RSS 2025/2026 Peers (`fetch-rss`)
 
-Pre-download and cache official RSS 2025 or 2026 proceedings papers into a local peer library (or let `run --auto-fetch-rss` handle it on demand). When `roboticsproceedings.org` serves a non-PDF anti-bot reload page, `fetch-rss` automatically falls back to the official `export.arxiv.org` Atom API with strict title-similarity matching (`>= 0.85`), polite throttling, and `%PDF` header verification:
+Pre-download and cache official RSS 2025/2026 proceedings papers into a local peer library (or let `run --auto-fetch-rss 2025 2026` handle it on demand). Retrieval uses robotics-stopword-filtered bigram TF-IDF plus 18 robotics embodiment/subfield domain clusters and official author-free RSS titles. When `roboticsproceedings.org` serves a non-PDF anti-bot reload page, `fetch-rss` automatically falls back to the official `export.arxiv.org` Atom API with strict title-similarity matching (`>= 0.85`, raised to `>= 0.92` for short titles `<= 4` tokens), polite throttling, and `%PDF` header verification:
 
 ```bash
-rss-stage1-audit fetch-rss draft.pdf --years 2026 --out rss2026_peers
-# Optional: fetch both 2025 and 2026 cohorts
-rss-stage1-audit fetch-rss draft.pdf --years 2025 2026 --out rss_peers
+# Default fetches both RSS 2025 and 2026 (373 official papers) for denser topical coverage
+rss-stage1-audit fetch-rss draft.pdf --out rss_peers
+# Optional: restrict to a single year or widen cross-track topical matching
+rss-stage1-audit fetch-rss draft.pdf --years 2026 --allow-cross-track --out rss2026_peers
 ```
 
 ### 3. Run a Stage 1 Audit (`run` / `audit`)
@@ -80,7 +81,7 @@ rss-stage1-audit run draft.pdf \
 Key flags:
 - `--runs 3`, `--chair-runs 3`, `--charter-runs 3`: repeat Advocate, Skeptic, Peer-Anchored Area Chair, and Charter Planner across 3 independent runs (default `3`) to quantify rating stability and select the best-covering 49-day charter.
 - `--panel-models ...`: cross-check verdicts across a heterogeneous multi-model panel instead of relying on one vendor/checkpoint.
-- `--refs-dir rss2026_peers` (or `--auto-fetch-rss 2026`): build a same-track peer cohort automatically (use `--allow-cross-track` only when intentionally widening scope).
+- `--refs-dir rss2026_peers` (or `--auto-fetch-rss 2025 2026` / `--auto-fetch-rss 2026`): build a topically and embodiment-matched peer cohort automatically (add `--allow-cross-track` if the audit warns of low topical similarity `< 0.12` or sparse strict same-track peers `< 6` on cross-disciplinary manuscripts).
 - `--track <track>` (default `auto`): optionally override automatic contribution-track classification (`learned_policy`, `hardware_mechanism`, `sensor_design`, `control_theory`, `perception_estimation`, `planning_motion`, `system_integration`) — useful when a hybrid RSS Systems Paper straddles multiple tracks.
 - `--k 10`: select up to 10 closest same-track peers for blind dual-axis Plackett-Luce listwise ranking (Stage B) and dynamic anchor selection (Stage C).
 - `--peer-max-pages 0` (default): strips peer backmatter (`References` / `Acknowledgements` / `Appendix`) while preserving full-paper Experiments (even on pages 6–8) under section-aligned, density-prioritized verbatim extractive budgets (zero LLM rewriting); pass `--views full` when auditing completed full-length papers if you want full-text peer comparison, or `--peer-max-pages 5` only for opt-in strict leading-5-page sensitivity checks.

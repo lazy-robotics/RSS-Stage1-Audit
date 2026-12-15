@@ -11,11 +11,11 @@ from .comparison.pairwise import run_bidirectional_pairwise
 from .evidence.blind import blind_document
 from .evidence.extract import build_evidence_pack
 from .ingestion.pdf import (
-    check_stage1_page_budget, load_document, run_deterministic_arithmetic_checks,
-    strip_peer_backmatter, truncate_to_stage1_content_pages,
+    check_stage1_page_budget, extract_retrieval_title, load_document,
+    run_deterministic_arithmetic_checks, strip_peer_backmatter, truncate_to_stage1_content_pages,
 )
 from .ingestion.render import render_pdf_pages
-from .ingestion.rss_fetch import fetch_rss_peers
+from .ingestion.rss_fetch import fetch_rss_peers, load_cached_rss_titles
 from .protocol import ExecutionMode
 from .providers import BaseProvider
 from .providers.cache import ContentAddressedCache
@@ -59,7 +59,8 @@ def run_stage1_audit(
     doc = blind_document(source)
     if not doc.extraction_valid or not doc.blinding_passed:
         raise ValueError("Candidate failed local checks. " + " / ".join(doc.audit_findings))
-    profile = classify_contribution(doc.title, doc.blind_text)
+    retrieval_title = extract_retrieval_title(source.raw_text, doc.title)
+    profile = classify_contribution(retrieval_title, doc.blind_text)
     auto_primary = profile.primary_type
     if override_track is not None:
         secondary = list(dict.fromkeys(
@@ -95,6 +96,7 @@ def run_stage1_audit(
         notes.append(f"Multimodal PDF page images rendered: {len(image_paths)}.")
 
     peer_paths: list[Path] = []
+    manifest_titles: dict[Path, str] = {}
     if refs_dir is not None:
         peer_paths.extend(
             p for p in sorted(Path(refs_dir).iterdir())
@@ -105,9 +107,10 @@ def run_stage1_audit(
             (cache.cache_dir / "rss_peers") if cache else Path(".rss_stage1_audit_rss_cache")
         )
         fetched = fetch_rss_peers(
-            doc.title, doc.blind_text, profile, years=tuple(auto_fetch_rss),
+            retrieval_title, doc.blind_text, profile, years=tuple(auto_fetch_rss),
             cache_dir=rss_dir, k=k, strict_same_track=strict_same_track, workers=max(workers, 4),
         )
+        manifest_titles = load_cached_rss_titles(rss_dir, auto_fetch_rss)
         notes.append(f"Auto-fetched RSS {list(auto_fetch_rss)} candidate PDFs: {len(fetched)} in {rss_dir}.")
         peer_paths.extend(fetched)
 
@@ -121,7 +124,7 @@ def run_stage1_audit(
             if resolved in seen_paths:
                 continue
             seen_paths.add(resolved)
-            loaded_peer = load_document(path, doc_id=path.name)
+            loaded_peer = load_document(path, doc_id=path.name, title=manifest_titles.get(resolved))
             if peer_max_pages > 0:
                 loaded_peer = truncate_to_stage1_content_pages(
                     loaded_peer, max_content_pages=peer_max_pages,
@@ -134,7 +137,10 @@ def run_stage1_audit(
                 continue
             source_paths_by_id[peer.doc_id] = Path(loaded_peer.source_path)
             peers.append(peer)
-        cohort = select_and_audit_cohort(doc, profile, peers, k=k, strict_same_track=strict_same_track)
+        cohort = select_and_audit_cohort(
+            doc, profile, peers, k=k, strict_same_track=strict_same_track,
+            candidate_retrieval_title=retrieval_title,
+        )
         notes.append(f"Cohort: {cohort.audit.k_peers} selected, {len(cohort.adjacent_peers)} adjacent, "
                      f"{len(cohort.excluded)} excluded. Tier: {cohort.audit.cohort_tier}.")
         if peer_max_pages > 0:
@@ -155,6 +161,27 @@ def run_stage1_audit(
             warnings.append("Cross-track selection enabled.")
         if not cohort.selected_peers:
             warnings.append("No eligible peers. No comparison was performed.")
+        if (
+            cohort.selected_peers
+            and cohort.audit.mean_similarity is not None
+            and cohort.audit.mean_similarity < 0.12
+        ):
+            warnings.append(
+                f"Low peer topical similarity (mean={cohort.audit.mean_similarity:.3f}). "
+                "Consider --auto-fetch-rss 2025 2026 and/or --allow-cross-track, "
+                "or supply domain-specific --refs-dir PDFs."
+            )
+        if (
+            strict_same_track
+            and k > 0
+            and 0 < cohort.audit.k_peers < min(k, 6)
+            and cohort.adjacent_peers
+        ):
+            warnings.append(
+                f"Only {cohort.audit.k_peers}/{k} strict same-track peers matched "
+                f"({len(cohort.adjacent_peers)} adjacent cross-track peers excluded). "
+                "Consider --allow-cross-track or --auto-fetch-rss 2025 2026."
+            )
 
     clients: list[ReviewClient] = []
 

@@ -8,7 +8,10 @@ from pathlib import Path
 from .cohorts.taxonomy import classify_contribution
 from .evidence.blind import blind_document
 from .evidence.extract import build_evidence_pack
-from .ingestion.pdf import check_stage1_page_budget, load_document, run_deterministic_arithmetic_checks
+from .ingestion.pdf import (
+    check_stage1_page_budget, extract_retrieval_title, load_document,
+    run_deterministic_arithmetic_checks,
+)
 from .ingestion.program_index import fetch_program_index, save_manifest
 from .ingestion.rss_fetch import fetch_rss_peers
 from .pipeline import run_stage1_audit
@@ -49,7 +52,8 @@ def _inspect(path: Path, as_json: bool, track_override: ContributionType | None 
     source = load_document(path)
     doc = blind_document(source)
     pack = build_evidence_pack(doc)
-    profile = _apply_track_override(classify_contribution(doc.title, doc.blind_text), track_override)
+    retrieval_title = extract_retrieval_title(source.raw_text, doc.title)
+    profile = _apply_track_override(classify_contribution(retrieval_title, doc.blind_text), track_override)
     report = {
         "candidate_id": doc.doc_id,
         "extraction_status": source.extraction_status,
@@ -85,7 +89,7 @@ def _parser() -> argparse.ArgumentParser:
     index.add_argument("--out", type=Path, required=True)
     fetch = commands.add_parser("fetch-rss", help="Auto-prefilter and cache same-track RSS PDFs for a draft")
     fetch.add_argument("draft", type=Path)
-    fetch.add_argument("--years", nargs="+", type=int, choices=(2025, 2026), default=[2026])
+    fetch.add_argument("--years", nargs="+", type=int, choices=(2025, 2026), default=[2025, 2026])
     fetch.add_argument("--k", type=int, default=10)
     fetch.add_argument("--allow-cross-track", action="store_true")
     fetch.add_argument("--workers", type=int, default=6)
@@ -161,15 +165,17 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{len(papers)} papers · SHA-256 {digest}")
             return 0
         if args.command == "fetch-rss":
-            doc = blind_document(load_document(args.draft))
+            source = load_document(args.draft)
+            doc = blind_document(source)
             if not doc.extraction_valid:
                 raise ValueError("Candidate failed extraction. " + " / ".join(doc.audit_findings))
+            retrieval_title = extract_retrieval_title(source.raw_text, doc.title)
             profile = _apply_track_override(
-                classify_contribution(doc.title, doc.blind_text),
+                classify_contribution(retrieval_title, doc.blind_text),
                 _resolve_track(args.track),
             )
             pdfs = fetch_rss_peers(
-                doc.title, doc.blind_text, profile, years=tuple(args.years), cache_dir=args.out,
+                retrieval_title, doc.blind_text, profile, years=tuple(args.years), cache_dir=args.out,
                 k=args.k, strict_same_track=not args.allow_cross_track, workers=args.workers,
             )
             print(f"Track: {profile.primary_type} · Cached {len(pdfs)} RSS PDFs in {args.out}")

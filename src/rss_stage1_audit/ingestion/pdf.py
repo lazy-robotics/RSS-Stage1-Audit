@@ -36,6 +36,235 @@ def _quality_error(text: str) -> str | None:
     return None
 
 
+_TITLE_BODY_START = re.compile(
+    r"(?im)^[ \t\xa0#*_]*(?:(?:abstract|a b s t r a c t)\b|(?:[1I]\.?[ \t\xa0]+)?introduction\b)"
+    r"|\babstract(?=\s*[:—–])"
+)
+_TITLE_BANNER_LINE = re.compile(
+    r"(?i)^(?:"
+    r"arxiv\s*:\s*\S+.*"
+    r"|proceedings\s+of\b.*"
+    r"|published\s+(?:at|as|in)\b.*"
+    r"|accepted\s+(?:at|to|in)\b.*"
+    r"|submitted\s+to\b.*"
+    r"|under\s+review\b.*"
+    r"|preprint\b.*"
+    r"|manuscript\b.*"
+    r"|robotics\s*:\s*science\s+and\s+systems\b.*"
+    r"|(?:rss|icra|iros|corl)(?:[\s'’\-]*(?:20)?\d{2})?"
+    r"(?:[\s:–—\-]+(?:preprint|submission|proceedings|workshop|stage\s*1.*|"
+    r"extended\s+abstract.*|anonymous.*|under\s+review.*|camera\s+ready.*))?"
+    r"|stage\s*1\s+extended\s+abstract\b.*"
+    r"|extended\s+abstract\b.*"
+    r"|copyright\b.*"
+    r"|©.*"
+    r"|page\s+\d+\b.*"
+    r"|\d+"
+    r")$"
+)
+_TITLE_AUTHOR_OR_AFFIL_CUE = re.compile(
+    r"(?i)"
+    r"@"
+    r"|https?://|\bwww\.|\bgithub\.com\b|\bgithub\.io\b|\bgitlab\.com\b|\bdoi\.org\b"
+    r"|\b(?:university|institute|laboratory|lab|department|college|school|research|"
+    r"google|nvidia|meta|mit|stanford|eth|cmu|berkeley|anonymous|authors?|"
+    r"corresponding|equal\s+contribution|affiliations?)\b"
+    r"|[†‡§¶∗⋆✉¹²³⁴⁵⁶⁷⁸⁹⁰]"
+    r"|\b\d+\s*,\s*\d+\b"
+)
+_TITLE_FOOTNOTE_CUE = re.compile(r"(?:^\s*\*|[a-z]\s*\*|\*\s*,|^\s*[1-9]\s+[A-Z])")
+_TITLE_SUPERSCRIPT_AUTHOR = re.compile(r"[A-Za-z][a-z]+\d+(?:\s*,|\s*$|\s+[A-Z])")
+_TITLE_AUTHOR_INITIAL = re.compile(r"(?:^|[\s,])[A-Z]\.\s+[A-Z][a-z]+")
+_TITLE_BODY_PROSE_START = re.compile(
+    r"(?i)^(?:we\s+(?:propose|present|introduce|study|develop|demonstrate|evaluate|investigate)\b|"
+    r"in\s+this\s+(?:paper|work|study|article)\b|this\s+(?:paper|work|study)\b)"
+)
+_TITLE_VENUE_RESIDUAL = re.compile(
+    r"(?i)\brobotics\s*:\s*science\s+and\s+systems\b|"
+    r"\b(?:RSS|ICRA|IROS|CoRL)(?:[ \t'’\-]*(?:20)?\d{2})?\b"
+)
+_TITLE_NAME_TOKEN = re.compile(r"^(?:[A-Z]\.?|[A-Z][a-z'\-]+(?:-[A-Z][a-z'\-]+)?)$")
+_TITLE_LOWER_CONNECTOR = re.compile(
+    r"\b(?:for|via|with|from|using|into|onto|that|can|of|in|on|to|a|an|the|under|over|through)\b"
+)
+_TITLE_TRAILING_CONNECTOR = re.compile(
+    r"(?i)(?:\b(?:for|via|with|from|using|into|onto|of|in|on|to|a|an|the|and|or|by|under|over|through|toward|towards)|[:\-–—/])$"
+)
+_TITLE_TECH_WORDS: frozenset[str] = frozenset({
+    "learning", "control", "planning", "manipulation", "locomotion", "navigation",
+    "estimation", "sensing", "perception", "simulation", "simulator", "policy", "policies",
+    "grasping", "dynamics", "kinematics", "optimization", "tracking", "reconstruction",
+    "localization", "generation", "synthesis", "transfer", "adaptation", "representation",
+    "representations", "reasoning", "interaction", "teleoperation", "retargeting",
+    "benchmark", "framework", "system", "systems", "model", "models", "network", "networks",
+    "robot", "robots", "robotic", "robotics", "hand", "hands", "gripper", "grippers",
+    "sensor", "sensors", "actuator", "actuators", "mechanism", "mechanisms", "flight",
+    "parkour", "folding", "suturing", "objects", "tasks", "skills", "scenes", "environments",
+    "feedback", "grounding", "alignment", "distillation", "chunking", "matching", "fields",
+    "tubes", "functions", "certificates", "guarantees", "design", "analysis", "evaluation",
+    "deployment", "integration", "inference", "fusion", "mapping", "odometry", "avoidance",
+    "exploration", "reconfiguration", "morphology", "compliance", "stability", "safety",
+    "uncertainty", "world", "real", "visual", "tactile", "force", "contact", "dexterous",
+    "bimanual", "humanoid", "quadruped", "quadrotor", "aerial", "legged", "soft",
+    "deformable", "surgical", "modular", "autonomous", "embodied", "mobile", "agile",
+    "perceptive", "reactive", "adaptive", "robust", "general", "scalable", "neural",
+    "differentiable", "physics", "visuomotor", "visuotactile", "multimodal", "diffusion",
+    "reinforcement", "imitation", "motion", "trajectory", "path", "grasp", "pose",
+    "state", "depth", "optical", "magnetic", "acoustic", "thermal", "wearable", "continuum",
+    "tendon", "cable", "compliant", "underactuated", "whole", "body", "dual", "arm",
+    "multi", "agent", "swarm", "cooperative", "distributed", "hierarchical", "symbolic",
+    "temporal", "logic", "language", "vision", "action", "foundation", "generative",
+    "residual", "predictive", "optimal", "nonlinear", "certifiable", "safe", "closed", "loop",
+})
+
+
+def _is_person_name_chunk(chunk: str) -> bool:
+    cleaned = re.sub(r"^(?:and|&)\s+", "", chunk.strip())
+    tokens = cleaned.split()
+    if not (1 <= len(tokens) <= 4):
+        return False
+    return all(_TITLE_NAME_TOKEN.fullmatch(tok) for tok in tokens)
+
+
+def _is_standalone_person_name_line(line: str) -> bool:
+    if ":" in line or "," in line or any(ch.isdigit() for ch in line):
+        return False
+    tokens = line.split()
+    if not (2 <= len(tokens) <= 3):
+        return False
+    if not all(_TITLE_NAME_TOKEN.fullmatch(tok) for tok in tokens):
+        return False
+    return not any(tok.casefold().strip(".-'") in _TITLE_TECH_WORDS for tok in tokens)
+
+
+def _is_author_or_affiliation_line(line: str) -> bool:
+    if (
+        _TITLE_AUTHOR_OR_AFFIL_CUE.search(line)
+        or _TITLE_FOOTNOTE_CUE.search(line)
+        or _TITLE_SUPERSCRIPT_AUTHOR.search(line)
+        or _TITLE_AUTHOR_INITIAL.search(line)
+    ):
+        return True
+    if ":" in line:
+        return False
+    if line.count(",") >= 2:
+        chunks = [part.strip() for part in line.split(",") if part.strip()]
+        if chunks and all(_is_person_name_chunk(c) for c in chunks) and any(
+            len(re.sub(r"^(?:and|&)\s+", "", c).split()) >= 2 for c in chunks
+        ):
+            return True
+        if (
+            len(line) <= 120
+            and not _TITLE_LOWER_CONNECTOR.search(line)
+            and sum(_is_person_name_chunk(c) for c in chunks) >= 2
+        ):
+            return True
+    elif line.count(",") == 1:
+        left, right = (part.strip() for part in line.split(",", 1))
+        right_clean = re.sub(r"^(?:and|&)\s+", "", right)
+        if (
+            _is_person_name_chunk(left)
+            and _is_person_name_chunk(right)
+            and len(left.split()) >= 2
+            and len(right_clean.split()) >= 2
+        ):
+            return True
+    if re.search(r"\s+(?:and|&)\s+", line):
+        parts = [part.strip() for part in re.split(r"\s+(?:and|&)\s+", line) if part.strip()]
+        if len(parts) == 2 and all(
+            _is_person_name_chunk(p) and len(p.split()) >= 2 for p in parts
+        ):
+            return True
+    return False
+
+
+def extract_retrieval_title(raw_text: str, fallback: str = "") -> str:
+    """Safely extract ONLY the paper title from pre-Abstract/Introduction header for retrieval.
+
+    Stops immediately before any author, affiliation, email, URL, or footnote cue so no
+    author identity leaks into taxonomy classification or peer retrieval queries.
+    """
+    if not raw_text or not raw_text.strip():
+        return fallback
+
+    body_match = _TITLE_BODY_START.search(raw_text)
+    has_body_heading = body_match is not None
+    header = raw_text[: body_match.start()] if body_match is not None else raw_text[:600]
+    header = header[:600]
+    if not header.strip():
+        return fallback
+
+    raw_lines = header.splitlines()[:12]
+    collected: list[str] = []
+    from_markdown_heading = False
+    for idx, raw_line in enumerate(raw_lines):
+        line = raw_line.strip()
+        if not line:
+            if collected:
+                break
+            continue
+
+        md_match = re.match(r"^(#{1,6})\s+(.*)$", line)
+        if md_match:
+            level = len(md_match.group(1))
+            if collected and level >= 2:
+                break
+            line = md_match.group(2).strip()
+            from_markdown_heading = True
+            if not line:
+                continue
+        elif not has_body_heading and not from_markdown_heading:
+            if (
+                _TITLE_BODY_PROSE_START.search(line)
+                or len(line) > 180
+                or re.search(r"[.!?]\s+[A-Z]", line)
+                or line.endswith(".")
+            ):
+                break
+
+        # Strip optional markdown bold/italic wrappers.
+        line = re.sub(r"^(?:\*\*|__)(.+?)(?:\*\*|__)$", r"\1", line).strip()
+
+        if _TITLE_BANNER_LINE.fullmatch(line):
+            if collected:
+                break
+            continue
+        if _is_author_or_affiliation_line(line):
+            break
+        if (
+            collected
+            and not _TITLE_TRAILING_CONNECTOR.search(collected[-1])
+            and _is_standalone_person_name_line(line)
+        ):
+            next_non_empty = next((ln.strip() for ln in raw_lines[idx + 1 :] if ln.strip()), "")
+            if (
+                not next_non_empty
+                or _is_author_or_affiliation_line(next_non_empty)
+                or _is_standalone_person_name_line(next_non_empty)
+            ):
+                break
+
+        collected.append(line)
+        if len(collected) >= 3 or from_markdown_heading:
+            break
+
+    if not collected:
+        return fallback
+
+    candidate = " ".join(collected)
+    candidate = _TITLE_VENUE_RESIDUAL.sub("", candidate)
+    candidate = " ".join(candidate.split()).strip(" \t-:–—|,;")
+    if len(candidate) > 200:
+        candidate = candidate[:200].rstrip(" \t-:–—|,;")
+
+    if (
+        len(re.findall(r"[A-Za-z]{2,}", candidate)) < 2
+        or _is_author_or_affiliation_line(candidate)
+    ):
+        return fallback
+    return candidate
+
+
 def load_document(
     path: str | Path, doc_id: str | None = None, title: str | None = None
 ) -> LoadedDocument:

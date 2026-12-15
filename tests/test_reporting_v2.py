@@ -884,12 +884,112 @@ def test_calibrated_borderline_guardrails_do_not_over_reject() -> None:
 
 
 def test_skeptic_and_area_chair_prompts_enforce_low_end_score_prose_consistency() -> None:
-    from rss_stage1_audit.review.roles import _AREA_CHAIR, _SKEPTIC
+    from rss_stage1_audit.review.roles import _ADVOCATE, _AREA_CHAIR, _SKEPTIC
 
-    assert "1/4:" in _SKEPTIC and "2/4:" in _SKEPTIC
-    assert "never hedge" in _SKEPTIC and "polite 3/4" in _SKEPTIC
+    for prompt in (_ADVOCATE, _SKEPTIC, _AREA_CHAIR):
+        assert prompt.isascii()
+
+    assert "1/4 (Limited Interest)" in _SKEPTIC and "2/4 (Possibly Interesting)" in _SKEPTIC
+    assert "1/4 (Weak)" in _SKEPTIC and "2/4 (Limited)" in _SKEPTIC
+    assert "never soften" in _SKEPTIC and "never hedge" in _SKEPTIC and "polite 3/4" in _SKEPTIC
     assert 'stage="stage2_routine"' in _SKEPTIC
     assert _AREA_CHAIR.count("inflating to a") >= 2
     assert "bottom-third peer" in _AREA_CHAIR and "stage2_routine" in _AREA_CHAIR
 
 
+def test_advocate_prompt_enforces_anti_sycophancy_discipline() -> None:
+    from rss_stage1_audit.review.roles import _ADVOCATE
+
+    assert _ADVOCATE.isascii()
+    assert "4/4 cross-robotics value" in _ADVOCATE
+    assert "NOT a cheerleader or sycophant" in _ADVOCATE
+    assert "NEVER invent unstated ablations" in _ADVOCATE
+    assert "blatantly confounded or unfair baselines" in _ADVOCATE
+    assert "abandons or bypasses its claimed core math/mechanism at runtime" in _ADVOCATE
+    assert "privileged oracle simulator state" in _ADVOCATE
+    assert "physically impossible hardware/compute" in _ADVOCATE
+    assert "brittle hardcoded heuristic" in _ADVOCATE
+    assert "score 1/4 or 2/4 honestly" in _ADVOCATE
+    assert "do NOT\n    inflate a fatally flawed manuscript to 3/4 or 4/4" in _ADVOCATE
+
+
+def test_skeptic_prompt_enforces_dual_axis_one_of_four_triggers_and_stage2_protection() -> None:
+    from rss_stage1_audit.review.roles import _SKEPTIC
+
+    assert _SKEPTIC.isascii()
+    # Value of Hypothesis 1/4 mandatory triggers + 2/4 vs 3/4 contrast
+    assert "1/4 (Limited Interest) -- MANDATORY" in _SKEPTIC
+    assert "blatantly confounded or unfair baselines" in _SKEPTIC
+    assert "mathematically trivial, decorative" in _SKEPTIC
+    assert "abandoned/bypassed in actual implementation" in _SKEPTIC
+    assert "purely incremental dataset/model scaling" in _SKEPTIC
+    assert "brittle hardcoded heuristics" in _SKEPTIC
+    assert "vacuous, tautological, or unfalsifiable core claim" in _SKEPTIC
+    assert "2/4 (Possibly Interesting)" in _SKEPTIC
+    assert "3/4 (Interesting)" in _SKEPTIC
+
+    # Feasibility of Conclusion 1/4 mandatory triggers + 2/4 vs 3/4 contrast
+    assert "1/4 (Weak) -- MANDATORY" in _SKEPTIC
+    assert "impossible by orders of" in _SKEPTIC
+    assert "privileged oracle simulator" in _SKEPTIC
+    assert "zero viable empirical signal or experimental design" in _SKEPTIC
+    assert "unfalsifiable claims where no 7-week test" in _SKEPTIC
+    assert "2/4 (Limited)" in _SKEPTIC
+    assert "3/4 (Good)" in _SKEPTIC
+
+    # Prose-score consistency and Stage 2 routine anti-nitpick safeguards
+    assert "MUST assign 1/4" in _SKEPTIC
+    assert 'missing literal "Hypothesis:" headings' in _SKEPTIC
+    assert "single-benchmark Stage 1" in _SKEPTIC
+    assert 'stage="stage2_routine"' in _SKEPTIC
+
+
+def test_area_chair_prompt_enforces_fatal_flaw_veto_and_non_fatal_stage2_protection() -> None:
+    from rss_stage1_audit.review.roles import _AREA_CHAIR
+
+    assert _AREA_CHAIR.isascii()
+    assert "BOTH Peer-Anchored and Standalone modes" in _AREA_CHAIR
+    assert "Fatal-Flaw Veto (Anti-Splitting Rule)" in _AREA_CHAIR
+    assert "DO NOT split the difference" in _AREA_CHAIR
+    assert "Advocate 4 + Skeptic 1 != 3" in _AREA_CHAIR
+    assert "Advocate 3 + Skeptic 1 != 2" in _AREA_CHAIR
+    assert "Side decisively with 1/4!" in _AREA_CHAIR
+    assert "your score MUST be 1/4 -- NEVER soften it into 2/4 or 3/4" in _AREA_CHAIR
+    assert "bottom-quartile/bottom-10% collapse alongside" in _AREA_CHAIR
+
+    # Non-fatal Stage 2 protection remains intact
+    assert "Non-Fatal Stage 2 Protection" in _AREA_CHAIR
+    assert "do NOT mechanically take min(Advocate, Skeptic)" in _AREA_CHAIR
+    assert "stage2_routine" in _AREA_CHAIR
+
+
+@pytest.mark.parametrize("scores", [(1, 4), (4, 1), (1, 3), (3, 1), (1, 1)])
+def test_verdict_unconditionally_rejects_any_one_of_four_axis(scores: tuple[int, int]) -> None:
+    base = _build_v2_review()
+    assert base.listwise is not None and base.comparison is not None
+    hyp_score, feas_score = scores
+
+    # Standalone with zero extra blockers and strong sibling axis still rejects.
+    v_standalone = compute_stage1_verdict(
+        _axis("value_of_hypothesis", hyp_score, "Evaluated hypothesis."),
+        _axis("feasibility_of_conclusion", feas_score, "Evaluated feasibility."),
+        scientific_risks=[],
+    )
+    assert v_standalone.tier == "REJECT"
+
+    # Even optimistic peer-anchored cohort / anchor signals cannot override a 1/4 axis floor.
+    v_cohort = compute_stage1_verdict(
+        _axis("value_of_hypothesis", hyp_score, "Evaluated hypothesis."),
+        _axis("feasibility_of_conclusion", feas_score, "Evaluated feasibility."),
+        listwise=_make_listwise(
+            base.listwise,
+            hyp_pct=0.95,
+            hyp_pl=3.0,
+            hyp_ci=(1.5, 4.5),
+            feas_pct=0.95,
+            feas_pl=3.0,
+        ),
+        comparison=_make_comparison(base.comparison, hyp_wins=3, hyp_losses=0),
+        scientific_risks=[],
+    )
+    assert v_cohort.tier == "REJECT"

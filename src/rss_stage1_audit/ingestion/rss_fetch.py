@@ -15,9 +15,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
-
+from ..cohorts.similarity import compute_topical_similarities
 from ..cohorts.taxonomy import classify_contribution
 from ..schema import ContributionProfile, ContributionType
 from .program_index import ProgramPaper, fetch_program_index, load_manifest, save_manifest
@@ -81,13 +79,13 @@ def _track_bonus(
     if not strict_same_track:
         return 0.0
     if peer_primary == cand_primary:
-        return 0.35
+        return 0.10
     if (
         cand_primary in paper_profile.secondary_types
         or peer_primary in candidate_profile.secondary_types
     ):
-        return 0.15
-    return -0.15
+        return 0.05
+    return -0.25
 
 
 def prefilter_program_papers(
@@ -104,16 +102,12 @@ def prefilter_program_papers(
     if not papers or top_n == 0:
         return []
 
-    query = f"{candidate_title}\n{candidate_text[:3000]}"
-    documents = [query, *(paper.title for paper in papers)]
-    vectorizer = TfidfVectorizer(sublinear_tf=True, stop_words="english")
-    try:
-        matrix = vectorizer.fit_transform(documents)
-        similarities = cosine_similarity(matrix[:1], matrix[1:])[0].tolist()
-    except ValueError as exc:
-        if "empty vocabulary" not in str(exc):
-            raise
-        similarities = [0.0] * len(papers)
+    query = f"{candidate_title}\n{candidate_title}\n{candidate_text[:1400]}"
+    similarities = compute_topical_similarities(
+        query,
+        [paper.title for paper in papers],
+        domain_weight=0.20,
+    )
 
     scored: list[tuple[float, ProgramPaper]] = []
     for paper, sim in zip(papers, similarities, strict=True):
@@ -270,6 +264,12 @@ def search_arxiv_pdf_url(
             if fallback_entries:
                 entries = fallback_entries
 
+    effective_min_similarity = (
+        max(min_similarity, 0.92)
+        if len(_normalize_title(title).split()) <= 4
+        else min_similarity
+    )
+
     best_sim = -1.0
     best_url: str | None = None
     for entry in entries:
@@ -280,7 +280,7 @@ def search_arxiv_pdf_url(
         if not entry_title:
             continue
         sim = _title_similarity(title, entry_title)
-        if sim >= min_similarity and sim > best_sim:
+        if sim >= effective_min_similarity and sim > best_sim:
             pdf_url = _extract_arxiv_pdf_url(entry)
             if pdf_url is not None:
                 best_sim = sim
@@ -447,7 +447,7 @@ def fetch_rss_peers(
             by_obj_id[id(paper)] = year
             by_paper[paper].append(year)
 
-    limit = max(20, 2 * k + 5) if max_downloads is None else max_downloads
+    limit = max(30, 3 * k + 5) if max_downloads is None else max_downloads
     selected = prefilter_program_papers(
         candidate_title,
         candidate_text,
@@ -492,3 +492,30 @@ def fetch_rss_peers(
                 valid_paths.add(path)
 
     return sorted(valid_paths)
+
+
+def load_cached_rss_titles(
+    cache_dir: str | Path, years: Sequence[int]
+) -> dict[Path, str]:
+    """Map resolved cached RSS peer PDF paths to their official author-free manifest titles."""
+    cache_root = Path(cache_dir)
+    titles: dict[Path, str] = {}
+    for year in dict.fromkeys(years):
+        manifest_path = cache_root / f"rss_{year}_index.json"
+        if not manifest_path.is_file():
+            continue
+        try:
+            papers = load_manifest(manifest_path)
+        except (OSError, ValueError) as exc:
+            logger.warning("Skipping unreadable RSS manifest %s: %s", manifest_path, exc)
+            continue
+        pdf_dir = cache_root / f"rss_{year}_pdfs"
+        for paper in papers:
+            try:
+                norm_id = _normalize_paper_id(paper.paper_id)
+            except ValueError:
+                continue
+            title = paper.title.strip()
+            if title:
+                titles[(pdf_dir / f"{norm_id}.pdf").resolve()] = title
+    return titles

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rss-stage1-audit"
-version = "0.7.1"
+version = "0.8.0"
 description = "Evidence-grounded hypothesis auditing, falsifiability analysis, and 7-week Extension Charter planning for RSS 2027 Stage 1 robotics manuscripts."
 readme = "README.md"
 license = "MIT"

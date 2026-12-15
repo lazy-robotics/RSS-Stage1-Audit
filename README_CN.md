@@ -12,7 +12,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-1d4ed8.svg)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0d9488.svg)](LICENSE)
 [![RSS 2027 Stage 1](https://img.shields.io/badge/RSS%202027-Stage%201%20%285%2B1%E9%A1%B5%20%C2%B7%201--4%E5%8F%8C%E8%BD%B4%29-007568.svg)](protocols/rss2027_stage1/rubric.yaml)
-[![Tests: 123 Passed](https://img.shields.io/badge/tests-123%20passed-15803d.svg)](tests/)
+[![Tests: 141 Passed](https://img.shields.io/badge/tests-141%20passed-15803d.svg)](tests/)
 [![Agent Skill](https://img.shields.io/badge/Agent%20Skill-Codex%20%C2%B7%20Claude%20%C2%B7%20Gemini%20%C2%B7%20Cursor-7c3aed.svg)](#1-直接通过你的-ai-agent-使用推荐)
 
 </div>
@@ -33,12 +33,12 @@
 
 ![RSS-Stage1-Audit 全流程架构](figures/workflow_overview_zh.png)
 
-- **严格同赛道隔离、Systems 论文识别与章节对齐高密度抽取（零 AI 重写）：** 自动去重匿名正文（含 `--refs-dir` 内自排除防护）、强化识别 **Systems 论文（`system_integration`）** 并新增 `--track` 手动赛道覆写；确定性剔除往年论文文末 `References / Acknowledgements / Appendix`，并在 `extractive` 视图中采用**章节对齐 + 技术密度优先的原句抽取**（优先抓取真实 `Method` 公式与 `Experiments` 定量表，不再被导言废话挤占预算；同时保留 `--views full` 与可选 `--peer-max-pages 5`）。
+- **本体与子领域感知的同行精准检索、真实标题还原与近重复自排除（`v0.8.0`）：** 安全提取待测 PDF/Markdown 的纯净检索标题（严格截断在作者/单位之前，防止 `draft.pdf` 类文件名拖垮赛道与主题匹配），自动为拉取的 RSS `pXXX.pdf` 挂载官方目录纯净标题，结合机器人高频泛词停用表 + bigram TF-IDF + **18 类机器人本体/子领域集群标签**（四旋翼、四足、人形、灵巧手、触觉、医疗手术、SLAM、仿真器、软体/形变、协同设计等）精准筛选最贴近同行，自动排除同标题/近重复自身副本，并在平均主题相似度偏低（`< 0.12`）或严格同赛道样本稀疏时主动预警。
 - **100% 完整盲稿 + 精选 5 关键页全流程看图（`--vision` & `--vision-cohort`）：** 单篇评审阅读完整盲稿并支持 `--vision`（`pypdfium2` 渲染前 6 页）；开启 **`--vision-cohort`** 后，Stage B 盲排与 Stage C 双向对决自动为每篇论文精选 **5 张代表正文页（首页 Teaser + 图表最丰富的 2 页方法 + 主实验前 2 页）** 拼成盲审图——动态遮盖首页标题/作者/单位/邮箱脚注/arXiv 侧边栏及内页页眉与**原始页码**，第 6 格统一为相同匿名标签卡，做到既不丢实验、又完全看不出原本总页数。
-- **风险硬分层（`stage1_blocking` vs. `stage2_routine`）：** 质疑方专注攻击核心物理/建模假设与 7 周内无解的真死穴，严禁拿“尚未做完 3 个种子/等算力对照/多载体真机”这类常规 Stage 2 收口项去扣 Stage 1 分；所有常规验证直接进入 49 天扩展计划。
+- **风险硬分层（`stage1_blocking` vs. `stage2_routine`）与 `1/4` 致命缺陷一票否决（`v0.8.0`）：** 支持方强化去迎合纪律（严禁为硬伤稿编造正文不存在的消融），质疑方在双轴明确写死 `1/4` 强制触发红线，领域主席引入**致命缺陷一票否决（禁止和稀泥）**条款（面对正文坐实的混杂基线、运行时被丢弃的装饰性数学、物理/算力不可能假设或绿幕硬编码，严禁把 `Adv 4 + Skep 1` 折中成 `3`）；同时完整保留常规 Stage 2 收口项不扣分的护栏，所有常规验证直接进入 49 天扩展计划。
 - **双轴 Plackett-Luce 潜强度 + Stage C 动态 3 锚点 + 标杆锚定 AC：** 在两个官方轴上用 Hunter's MM 算法拟合潜强度 $\hat{\theta}$、相对同行优势 $\Delta_{\text{PL}}$、Bootstrap 90% CI、同赛道百分位 $r$ 与 Kendall $\tau$，自动锁定候选稿边界近邻与分层锚点跑双向对决，再送给 3× Area Chair 锚定最终 `[1–4]` 分。
 - **全流程 3× 多样本混审 + 四档明确综合评价（`强通过 / 通过 / 边缘 / 拒稿`）：** CLI 默认启用 Advocate × 3、Skeptic × 3、Area Chair × 3 与 Charter × 3，支持多模型混审消偏，并基于官方双轴评分、同赛道 Plackett-Luce 站位与阻断性硬伤确定性输出透明可审计的 **Stage 1 四档综合评价（Strong Pass / Pass / Borderline / Reject）**——一目了然且绝不编造伪校准录用概率。
-- **开箱即用同赛道拉取 + 合规官方 arXiv API 自动回退：** 当 `roboticsproceedings.org` 返回 JS 反爬拦截页时，`fetch-rss` / `--auto-fetch-rss` 绝不绕过反爬，而是自动回退至官方 `export.arxiv.org` Atom API，按标题相似度严格核验（`>= 0.85`）、礼貌限速并校验 `%PDF` 文件头（实测 RSS 2026 自动拉取命中 **`19/20`**）。
+- **开箱即用同赛道拉取 + 合规官方 arXiv API 自动回退：** 当 `roboticsproceedings.org` 返回 JS 反爬拦截页时，`fetch-rss` / `--auto-fetch-rss` 绝不绕过反爬，而是自动回退至官方 `export.arxiv.org` Atom API，按标题相似度严格核验（`>= 0.85`，4 词以内短标题收紧至 `>= 0.92`）、礼貌限速并校验 `%PDF` 文件头（实测 RSS 2026 自动拉取命中 **`19/20`**，`fetch-rss` 现默认覆盖 `2025 2026` 两年共 373 篇官方论文）。
 
 ---
 
@@ -55,13 +55,14 @@
 - **精确 Mann-Whitney U ROC-AUC**：*Award vs. Weak* 与 *Regular vs. Weak* 在 6 项核心指标上全部达到 **`1.000`**（真实录用 vs. 弱稿 `AUC = 1.000`），盲排跨洗牌一致性 **平均 Kendall $\tau = 0.80$**（`0.71–0.93`）。
 - **为什么仅靠离散 `[1–4]` 分不够**：6 篇真实 RSS 2026 论文里有 4 篇离散评分完全撞在 `Hyp = 4/4, Feas = 3/4`（Award vs. Regular 离散分 `AUC = 0.500`），而连续 Plackett-Luce $\Delta_{\text{PL}}$ 在它们之间拉出了 **`7.6` 个对数单位**的清晰梯度（`+6.40` *NeuralActuator* > `+5.88` *CAP* > `+4.63` *FlashSAC* > `+2.65` *SimToolReal* > `-0.63` *CRAFT* > `-1.17` *Muninn*）。
 - *†如实披露（零挑拣）：* *Muninn* 为轨迹扩散采样加速论文，在偏重接触式操作的 `learned_policy` 对比池中因质疑方标出校准假设风险而落在 `边缘`（`-1.17`）；全部 9 篇结果完整透明公开。
-- **高难逼真负对照（`v0.7.0`，[`benchmarks/hard_weak_controls/`](benchmarks/hard_weak_controls/)）：** 针对社区反馈“基础弱对照过于明显”，`v0.7.0` 新增 3 篇仿真实顶会拒稿/撤稿模式的高难负样本（混杂不公平基线的 VLA、运行时退化为欧氏 MSE 的花哨流形数学壳、绿幕硬编码脆弱系统），即使在**无同行池纯单篇模式**下也全部命中 **`REJECT`（3/3，每篇检出 6–8 项高危阻断硬伤）**。
+- **高难逼真负对照与 `1/4` 底端校准（`v0.7.0`–`v0.8.0`，[`benchmarks/hard_weak_controls/`](benchmarks/hard_weak_controls/)）：** 针对社区反馈“基础弱对照过于明显”及“硬伤稿心软没给 1 分”，仓库内置 3 篇仿真实顶会拒稿/撤稿模式的高难负样本（混杂不公平基线的 VLA、运行时退化为欧氏 MSE 的花哨流形数学壳、绿幕硬编码脆弱系统）。`v0.8.0` 上线去迎合 Advocate 与 AC 致命缺陷一票否决后，混杂基线（`hw01`）与装饰性数学（`hw02`）在无同行池纯单篇模式下双双直落 **`1/4 · 1/4`（`REJECT`）**，而正对照 *FlashSAC*（RSS'26 最佳论文）依然稳守 **`4/4 · 3/4`（`PASS`）**，零误伤。
 
 ## 已知行为与使用建议（Known Behaviors）
 
 - **Full Paper 选 5 页 vs. 全文 vs. 精压 5 页 Stage 1 稿：** 单篇角色评审始终读入 100% 完整盲稿正文（`View: full`），但同赛道对比为了在“零 AI 重写”前提下兼顾 5 页稿与长文，默认采用章节对齐原句抽取（`--views extractive`）+ 5 关键页去码看图（`--vision-cohort`）。即便 `v0.7.0` 已将长文抽取覆盖拉升至正文全段（`98%–100%`），12–30 页完整长文经 5 页选图后的信息密度仍不等同于作者精心压缩的 5 页 Stage 1 版本。若你直接拿完整长文自测，建议加上 `--views full`（或 `--views extractive full`）并调高 `--max-image-pages 10`。
 - **混合型 Systems 论文归类（`--track`）：** `v0.7.0` 已显著扩充 `system_integration` 词库与多子系统集成加权（覆盖仿真平台/Playground、全栈/辅助/遥操作/野外系统等），并提供 `--track <track>` 手动覆写参数；若你的论文横跨硬件+学习+系统，建议用 `--track system_integration` 显式锁定赛道。
-- **高难拒稿判定边界：** `v0.7.0` 补齐了决策树在 `2/3`、`3/2` 及被多项高危 `stage1_blocking` 狂喷时仍给 `BORDERLINE` 的漏洞，并强化了 Skeptic/AC 底端 `1/4` 与 `2/4` 校准。建议有条件的作者结合本地 OpenReview 撤稿/拒稿论文做进一步压力测试（详见 [`benchmarks/README.md`](benchmarks/README.md)）。
+- **底端 `1/4` 与高难拒稿判定边界：** `v0.7.0`–`v0.8.0` 同时堵住了决策树在被狂喷时仍给 `BORDERLINE` 的漏洞，以及领域主席面对致命硬伤时把 `Adv 4 + Skep 1` 和稀泥成 `3/4` 的问题，并保留 Stage 2 例行检查不误扣分。建议有条件的作者结合本地 OpenReview 撤稿/拒稿论文做进一步压力测试（详见 [`benchmarks/README.md`](benchmarks/README.md)）。
+- **跨领域/细分子方向同行匹配（`--auto-fetch-rss 2025 2026` 与 `--allow-cross-track`）：** 对于横跨视觉/控制/硬件/系统的复合型论文（如四旋翼视觉 MPC、模块化形态协同设计等），仅限单年单赛道有时会导致同赛道样本稀疏。`v0.8.0` 会在平均相似度 `< 0.12` 或严格同赛道不足 6 篇时自动预警，推荐组合使用 `--auto-fetch-rss 2025 2026`（373 篇两年全库）与 `--allow-cross-track`（纯主题+本体相似度匹配）。
 
 ---
 
@@ -114,9 +115,9 @@ python -m pytest -q
 # 1. 本地零联网体检（提取质量、双盲去标识、赛道归类、5+1 页预算、分数百分比算术核查）
 rss-stage1-audit inspect draft.pdf --json
 
-# 2. 全套 3× 同赛道标杆锚定自查（自动通过官方 arXiv 回退拉取同赛道 RSS 2026 论文 + k=10 + P=3 Plackett-Luce + 3 锚点 + 5 关键页看图）
+# 2. 全套 3× 同赛道标杆锚定自查（自动通过官方 arXiv 回退拉取 2025+2026 两年最贴近 RSS 同行 + k=10 + P=3 Plackett-Luce + 3 锚点 + 5 关键页看图）
 rss-stage1-audit run draft.pdf `
-  --auto-fetch-rss 2026 --k 10 `
+  --auto-fetch-rss 2025 2026 --k 10 `
   --listwise-perms 3 --pairwise-anchors 3 `
   --runs 3 --chair-runs 3 --charter-runs 3 `
   --vision --vision-cohort --model codex:gpt-6.3-astra:max `

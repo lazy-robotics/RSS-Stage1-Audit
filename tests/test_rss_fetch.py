@@ -9,13 +9,14 @@ import pytest
 
 from rss_stage1_audit.cohorts.taxonomy import classify_contribution
 from rss_stage1_audit.ingestion import rss_fetch
-from rss_stage1_audit.ingestion.program_index import ProgramPaper, load_manifest
+from rss_stage1_audit.ingestion.program_index import ProgramPaper, load_manifest, save_manifest
 from rss_stage1_audit.ingestion.rss_fetch import (
     RSS_VOLUME,
     _download_pdf,
     _normalize_title,
     _title_similarity,
     fetch_rss_peers,
+    load_cached_rss_titles,
     prefilter_program_papers,
     rss_pdf_url,
     search_arxiv_pdf_url,
@@ -673,4 +674,266 @@ def test_prefilter_allow_cross_track_ignores_same_track_bonus():
         cand_title, cand_text, cand_profile, [close_cross, far_same], top_n=1, strict_same_track=False,
     )
     assert [p.paper_id for p in cross_top] == ["10"]
+
+
+def test_prefilter_ranks_embodiment_topics_above_boilerplate_policy_titles():
+    # 1. Quadrotor racing candidate: true aerial/quadrotor paper must beat generic policy titles.
+    quad_title = "Agile Vision-Based Quadrotor Racing via Residual Policy Learning"
+    quad_text = (
+        "We train a reinforcement learning controller for autonomous quadrotor drone racing "
+        "combining agile flight dynamics and real-world aerodynamic drag adaptation."
+    )
+    quad_profile = classify_contribution(quad_title, quad_text)
+    quad_pool = [
+        _paper(2026, "1", "A Novel Generalizable Robot Policy Learning Framework for Diverse Tasks"),
+        _paper(2026, "2", "Scalable End-to-End Robot Policy Learning with Robust Experimental Results"),
+        _paper(2026, "3", "Learning Agile Quadrotor Flight in the Real World"),
+        _paper(2026, "4", "Diffusion Policy for Kitchen Cloth Folding"),
+    ]
+    assert prefilter_program_papers(
+        quad_title, quad_text, quad_profile, quad_pool, top_n=1, strict_same_track=True
+    )[0].paper_id == "3"
+    assert prefilter_program_papers(
+        quad_title, quad_text, quad_profile, quad_pool, top_n=1, strict_same_track=False
+    )[0].paper_id == "3"
+
+    # 2. Quadruped parkour candidate: quadruped locomotion beats generic tabletop policy titles.
+    dog_title = "Perceptive Quadruped Parkour over Extreme Obstacles via Reinforcement Learning"
+    dog_text = (
+        "We train a legged locomotion policy for agile quadruped parkour and foothold tracking "
+        "across high gaps using depth sensing and sim-to-real transfer."
+    )
+    dog_profile = classify_contribution(dog_title, dog_text)
+    dog_pool = [
+        _paper(2026, "10", "Generalist Robot Policy Learning Framework for Complex Tasks"),
+        _paper(2026, "11", "Toward Reliable Sim-to-Real Predictability for Robust Quadrupedal Locomotion"),
+        _paper(2026, "12", "Perceptive Legged Parkour and Foothold Tracking Policy"),
+        _paper(2026, "13", "Diffusion Policy for Tabletop Mug Pouring"),
+    ]
+    strict_dog = [
+        p.paper_id
+        for p in prefilter_program_papers(
+            dog_title, dog_text, dog_profile, dog_pool, top_n=2, strict_same_track=True
+        )
+    ]
+    assert strict_dog[0] == "12"
+    relaxed_dog = [
+        p.paper_id
+        for p in prefilter_program_papers(
+            dog_title, dog_text, dog_profile, dog_pool, top_n=2, strict_same_track=False
+        )
+    ]
+    assert set(relaxed_dog) == {"11", "12"}
+
+    # 3. Physics simulator candidate: simulator titles beat boilerplate policy titles.
+    sim_title = "Differentiable GPU Physics Simulator for Robot Learning"
+    sim_text = (
+        "We present an open-source GPU-accelerated physics simulator and simulation benchmark "
+        "suite for differentiable multiphysics and sim-to-real robot learning."
+    )
+    sim_profile = classify_contribution(sim_title, sim_text)
+    sim_pool = [
+        _paper(2026, "20", "A Novel Generalizable Robot Framework for Diverse Tasks"),
+        _paper(2026, "21", "High-Throughput Photorealistic Physics Simulator for Robot Learning"),
+        _paper(2026, "22", "Diffusion Policy for Bimanual Laundry Folding"),
+    ]
+    assert prefilter_program_papers(
+        sim_title, sim_text, sim_profile, sim_pool, top_n=1, strict_same_track=True
+    )[0].paper_id == "21"
+    assert prefilter_program_papers(
+        sim_title, sim_text, sim_profile, sim_pool, top_n=1, strict_same_track=False
+    )[0].paper_id == "21"
+
+
+def test_search_arxiv_pdf_url_tightens_threshold_for_short_titles(monkeypatch):
+    short_title = "Autonomous Quadrotor Flight Control"
+    assert len(_normalize_title(short_title).split()) == 4
+
+    loose_candidate = "Autonomous Quadrotor Flight Control II"
+    loose_sim = _title_similarity(short_title, loose_candidate)
+    assert 0.85 <= loose_sim < 0.92
+
+    loose_feed = _atom_feed([
+        (
+            loose_candidate,
+            "http://arxiv.org/abs/2601.11111v1",
+            "http://arxiv.org/pdf/2601.11111v1",
+        ),
+    ])
+    monkeypatch.setattr(rss_fetch, "urlopen", lambda req, timeout=20.0: BytesIO(loose_feed))
+    # Short title (<= 4 tokens) requires >= 0.92, rejecting loose ~0.88 match.
+    assert search_arxiv_pdf_url(short_title, min_interval=0.0, min_similarity=0.85) is None
+
+    exact_feed = _atom_feed([
+        (
+            "Autonomous Quadrotor Flight Control!",
+            "http://arxiv.org/abs/2601.22222v1",
+            "http://arxiv.org/pdf/2601.22222v1",
+        ),
+    ])
+    monkeypatch.setattr(rss_fetch, "urlopen", lambda req, timeout=20.0: BytesIO(exact_feed))
+    assert (
+        search_arxiv_pdf_url(short_title, min_interval=0.0, min_similarity=0.85)
+        == "https://arxiv.org/pdf/2601.22222v1"
+    )
+
+
+def test_load_cached_rss_titles_resolves_manifest_paths_and_skips_corrupt(tmp_path):
+    papers_2025 = [
+        _paper(2025, "7", "Learning Agile Quadrotor Flight in the Real World"),
+        _paper(2025, "p019", "Visuotactile Dexterous In-Hand Manipulation"),
+    ]
+    papers_2026 = [
+        _paper(2026, "42", "GS-Playground: Photorealistic Physics Simulator"),
+    ]
+    save_manifest(papers_2025, 2025, tmp_path / "rss_2025_index.json")
+    save_manifest(papers_2026, 2026, tmp_path / "rss_2026_index.json")
+
+    titles = load_cached_rss_titles(tmp_path, (2025, 2026, 2025))
+    assert titles == {
+        (tmp_path / "rss_2025_pdfs" / "p007.pdf").resolve(): "Learning Agile Quadrotor Flight in the Real World",
+        (tmp_path / "rss_2025_pdfs" / "p019.pdf").resolve(): "Visuotactile Dexterous In-Hand Manipulation",
+        (tmp_path / "rss_2026_pdfs" / "p042.pdf").resolve(): "GS-Playground: Photorealistic Physics Simulator",
+    }
+
+    # Missing manifest or corrupt manifest degrades gracefully without raising.
+    bad_dir = tmp_path / "bad_cache"
+    bad_dir.mkdir()
+    (bad_dir / "rss_2026_index.json").write_text("{corrupt json", encoding="utf-8")
+    assert load_cached_rss_titles(bad_dir, (2025, 2026)) == {}
+
+
+def test_cli_fetch_rss_defaults_to_2025_2026_and_uses_retrieval_title(tmp_path, monkeypatch):
+    from rss_stage1_audit import cli
+
+    parsed = cli._parser().parse_args(["fetch-rss", "draft.md", "--out", str(tmp_path)])
+    assert parsed.years == [2025, 2026]
+
+    draft = tmp_path / "draft_v2.md"
+    draft.write_text(
+        "# Agile Quadrotor Racing via Residual Policy Learning\n"
+        "Alice Smith, MIT CSAIL\n"
+        "## Abstract\n"
+        "We train a reinforcement learning policy for agile quadrotor flight and drone racing "
+        "in cluttered indoor tracks with onboard vision. " * 6,
+        encoding="utf-8",
+    )
+
+    captured: list[tuple[str, tuple[int, ...], str]] = []
+
+    def fake_fetch(title, text, profile, *, years, cache_dir, k, strict_same_track, workers):
+        captured.append((title, tuple(years), str(profile.primary_type)))
+        return []
+
+    monkeypatch.setattr(cli, "fetch_rss_peers", fake_fetch)
+    assert cli.main(["fetch-rss", str(draft), "--out", str(tmp_path / "rss_cache")]) == 0
+    assert len(captured) == 1
+    seen_title, seen_years, seen_track = captured[0]
+    assert seen_title == "Agile Quadrotor Racing via Residual Policy Learning"
+    assert "Alice" not in seen_title and "MIT" not in seen_title
+    assert seen_years == (2025, 2026)
+    assert seen_track == "learned_policy"
+
+
+def test_pipeline_auto_fetch_propagates_manifest_titles_to_cached_rss_peers(tmp_path, monkeypatch):
+    import json
+    from matplotlib.backends.backend_pdf import PdfPages
+    from matplotlib.figure import Figure
+    from rss_stage1_audit import pipeline
+    from rss_stage1_audit.protocol import ExecutionMode
+    from rss_stage1_audit.providers import BaseProvider, ProviderResponse
+
+    class _StubProvider(BaseProvider):
+        execution_mode = ExecutionMode.LOCAL_OFFLINE
+        model = "stub"
+
+        def complete(self, prompt, image_paths=()):
+            if "Role: Charter Planner" in prompt:
+                return ProviderResponse(json.dumps({"extension_charter": []}), self.model, self.execution_mode, False)
+            if "Bidirectional pairwise" in prompt:
+                return ProviderResponse(
+                    json.dumps({
+                        "hypothesis_outcome": "EQUIVALENT",
+                        "feasibility_outcome": "EQUIVALENT",
+                        "summary": "Comparable visuotactile policies.",
+                    }),
+                    self.model, self.execution_mode, False,
+                )
+            rating = {
+                "status": "SCORED", "score": 3, "justification": "Grounded.",
+                "why_not_higher": "Limited.", "counterarguments": ["Scope."],
+                "evidence_quotes": ["visuotactile"],
+            }
+            payload = {
+                "value_of_hypothesis": rating,
+                "feasibility_of_conclusion": rating,
+                "scientific_risks": [],
+                "key_strengths": ["Clear hypothesis"],
+                "notes": "Consistent.",
+            }
+            if "Role: Advocate" in prompt:
+                payload["hypothesis_card"] = {
+                    "core_hypothesis": "Contact grounding improves dexterous policy stability.",
+                    "falsification_criterion": "No slip reduction.",
+                    "negative_result_value": "Bounds tactile grounding gain.",
+                    "impact_scope": "limited_subfield",
+                    "adoption_potential_summary": "Dexterous manipulation.",
+                }
+            return ProviderResponse(json.dumps(payload), self.model, self.execution_mode, False)
+
+    rss_cache = tmp_path / "rss_cache"
+    pdf_dir = rss_cache / "rss_2026_pdfs"
+    pdf_dir.mkdir(parents=True)
+    peer_pdf = pdf_dir / "p005.pdf"
+    official_title = "Contact-Grounded Policy: Dexterous Visuotactile Policy with Generative Contact Grounding"
+    save_manifest([_paper(2026, "5", official_title)], 2026, rss_cache / "rss_2026_index.json")
+
+    fig = Figure(figsize=(8, 5))
+    fig.text(
+        0.05,
+        0.5,
+        "## Abstract\n"
+        + "We train a visuotactile diffusion policy via imitation learning for dexterous contact-rich manipulation. "
+        * 8,
+        fontsize=9,
+        va="center",
+    )
+    with PdfPages(peer_pdf) as pdf:
+        pdf.savefig(fig)
+    fig.clear()
+
+    draft = tmp_path / "draft_v2.md"
+    draft.write_text(
+        "# Dexterous Visuotactile Diffusion Policy for In-Hand Manipulation\n"
+        "Alice Smith, Stanford University\n"
+        "## Abstract\n"
+        + "We train a visuotactile diffusion policy via imitation learning with tactile feedback "
+        "for dexterous in-hand manipulation across varied objects. " * 6,
+        encoding="utf-8",
+    )
+
+    seen_fetch_titles: list[str] = []
+
+    def fake_fetch(title, text, profile, *, years, cache_dir, k, strict_same_track, workers):
+        seen_fetch_titles.append(title)
+        return [peer_pdf]
+
+    monkeypatch.setattr(pipeline, "fetch_rss_peers", fake_fetch)
+    review = pipeline.run_stage1_audit(
+        draft,
+        _StubProvider(),
+        auto_fetch_rss=(2026,),
+        rss_cache_dir=rss_cache,
+        k=3,
+        listwise_perms=0,
+        workers=1,
+    )
+    assert seen_fetch_titles == ["Dexterous Visuotactile Diffusion Policy for In-Hand Manipulation"]
+    assert review.candidate_title == "draft_v2"
+    assert review.comparison is not None
+    assert review.comparison.k_peers == 1
+    assert review.comparison.peer_results[0].peer_id == "p005.pdf"
+    assert review.comparison.peer_results[0].peer_title == official_title
+
+
 

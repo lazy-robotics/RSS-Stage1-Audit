@@ -1,12 +1,11 @@
 """Rank peers using independent track and text signals, then audit only selected peers."""
 
 from dataclasses import dataclass
-
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
+import re
 
 from ..evidence.blind import BlindedDocument
 from ..schema import CohortTier, ContributionProfile, ContributionType
+from .similarity import compute_topical_similarities
 from .taxonomy import classify_contribution
 
 
@@ -66,29 +65,44 @@ def _identity(doc: BlindedDocument) -> str:
     return " ".join(doc.blind_text.casefold().split())
 
 
+def _normalized_title(title: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", title.casefold()))
+
+
 def select_and_audit_cohort(
     candidate_doc: BlindedDocument,
     candidate_profile: ContributionProfile,
     peer_docs: list[BlindedDocument],
     k: int = 10,
     strict_same_track: bool = True,
+    candidate_retrieval_title: str | None = None,
 ) -> CohortSelection:
     if k < 0:
         raise ValueError("k must be nonnegative")
     if not candidate_doc.extraction_valid or not candidate_doc.blind_text.strip():
         raise ValueError("Candidate has no valid extraction")
 
+    cand_title = (
+        candidate_retrieval_title.strip()
+        if candidate_retrieval_title is not None and candidate_retrieval_title.strip()
+        else candidate_doc.title
+    )
+    cand_norm_title = _normalized_title(cand_title)
+
     excluded: dict[str, str] = {}
     unique: list[tuple[BlindedDocument, ContributionProfile]] = []
     ids = {candidate_doc.doc_id}
     texts = {_identity(candidate_doc)}
+    cand_title_check = cand_norm_title if len(cand_norm_title.split()) >= 3 else ""
     for doc in peer_docs:
         if not doc.extraction_valid or not doc.blind_text.strip():
             excluded[doc.doc_id] = "invalid extraction"
             continue
         profile = classify_contribution(doc.title, doc.blind_text)
         identity = _identity(doc)
-        if doc.doc_id in ids or identity in texts:
+        peer_norm_title = _normalized_title(doc.title)
+        same_as_candidate = bool(cand_title_check and peer_norm_title == cand_title_check)
+        if doc.doc_id in ids or identity in texts or same_as_candidate:
             excluded[doc.doc_id] = "self or duplicate"
             continue
         ids.add(doc.doc_id)
@@ -98,17 +112,23 @@ def select_and_audit_cohort(
     eligible: list[MatchedPeer] = []
     adjacent: list[MatchedPeer] = []
     if unique:
-        corpus = [candidate_doc, *(doc for doc, _ in unique)]
-        vectorizer = TfidfVectorizer(sublinear_tf=True, stop_words="english")
-        documents = [f"{doc.title}\n{doc.blind_text}" for doc in corpus]
-        try:
-            matrix = vectorizer.fit_transform(documents)
-            scores = cosine_similarity(matrix[:1], matrix[1:])[0].tolist()
-        except ValueError as exc:
-            if "empty vocabulary" not in str(exc):
-                raise
-            scores = [0.0] * len(unique)
+        query_text = (
+            f"{cand_title}\n{cand_title}\n{cand_title}\n"
+            f"{candidate_doc.blind_text[:1200]}\n{candidate_doc.blind_text}"
+        )
+        peer_texts = [
+            f"{doc.title}\n{doc.title}\n{doc.title}\n{doc.blind_text[:1200]}\n{doc.blind_text}"
+            for doc, _ in unique
+        ]
+        scores = compute_topical_similarities(query_text, peer_texts, domain_weight=0.22)
         for (doc, profile), score in zip(unique, scores, strict=True):
+            if (
+                len(candidate_doc.blind_text) >= 1500
+                and len(doc.blind_text) >= 1500
+                and score >= 0.90
+            ):
+                excluded[doc.doc_id] = "self or duplicate"
+                continue
             alignment = _alignment(candidate_profile, profile)
             peer = MatchedPeer(doc, profile, min(1.0, score), alignment)
             if strict_same_track and alignment < 1.0:

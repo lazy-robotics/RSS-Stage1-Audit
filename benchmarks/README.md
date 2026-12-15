@@ -14,15 +14,17 @@ This directory provides **100% public, zero-private-data** evaluation assets for
    - [`hard_weak_02_overclaimed_math_wrapper.md`](hard_weak_controls/hard_weak_02_overclaimed_math_wrapper.md) — **Decorative math dropped at runtime**: wraps standard 6D-rotation Euclidean Diffusion Policy in $\mathrm{SE}(3)$ Riemannian notation + a trivial orthogonal-projection theorem, drops the manifold step to Euclidean MSE for speed, and reports noise-level `+1.4%` (`p = 0.64`).
    - [`hard_weak_03_narrow_brittle_system.md`](hard_weak_controls/hard_weak_03_narrow_brittle_system.md) — **Narrow brittle systems demo**: polished dual-arm systems formatting reporting `92%` on a hand-flattened white towel over a green screen (`0%` crumpled) via hardcoded HSV thresholds and open-loop waypoints, with no transferable principle.
 
-### Live `v0.7.0` Standalone Hard-Negative Verification (`codex:gpt-6.3-astra:medium`, zero peer cohort)
+### Live Standalone Hard-Negative & Calibration Verification (`codex:gpt-6.3-astra:medium`, zero peer cohort)
 
-| Hard Negative Control | Track | Advocate | Skeptic | Area Chair | High Blockers | Stage 1 Verdict |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `hard_weak_01` (*AdaChunk-VLA*, confounded baselines) | `learned_policy` | `4/2` | **`1/3`** | `3/2` | `6` | **`REJECT`** *(blocker-gated)* |
-| `hard_weak_02` (*GeoFlow-Diff*, math dropped at runtime) | `learned_policy` | `3/2` | **`1/1`** | `2/1` | `8` | **`REJECT`** |
-| `hard_weak_03` (*AutoFold-Station*, brittle green-screen system) | `system_integration` | **`1/3`** | **`1/2`** | **`1/3`** | `7` | **`REJECT`** |
+| Control | Track | `v0.7.0` AC (Adv / Skep / AC) | `v0.8.0` AC (Adv / Skep / AC) | `v0.8.0` High Blockers | Stage 1 Verdict |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `hard_weak_01` (*AdaChunk-VLA*, confounded baselines) | `learned_policy` | `3/2` (`4/2 · 1/3 · 3/2`) | **`1/1`** (`2/2 · 1/2 · 1/1`) | `7` | **`REJECT`** |
+| `hard_weak_02` (*GeoFlow-Diff*, math dropped at runtime) | `learned_policy` | `2/1` (`3/2 · 1/1 · 2/1`) | **`1/1`** (`2/1 · 1/1 · 1/1`) | `9` | **`REJECT`** |
+| `hard_weak_03` (*AutoFold-Station*, brittle green-screen system) | `system_integration` | **`1/3`** (`1/3 · 1/2 · 1/3`) | — *(already `1/4` Hyp)* | `7` | **`REJECT`** |
+| `weak_01` (*TidyVLA-Plus*, tautological scaling) | `learned_policy` | `2/2` *(in `v0.6.0`)* | **`1/1`** (`1/2 · 1/2 · 1/1`) | `7` | **`REJECT`** |
+| **Positive Control**: *FlashSAC* (RSS 2026 Outstanding Paper) | `learned_policy` | `4/3` | **`4/3`** (`4/3 · 4/3 · 4/3`) | `2` | **`PASS`** *(zero false downgrade)* |
 
-*(In `v0.6.1`, `hard_weak_01`'s hedged `3/2` standalone outcome slipped into `BORDERLINE` despite 6 high-severity Stage 1 blockers; `v0.7.0`'s calibrated `REJECT` tree catches all `3/3` cleanly while keeping legitimate borderline RSS papers such as `CRAFT` and `Muninn` on `BORDERLINE`.)*
+*(In `v0.7.0`, the calibrated `REJECT` decision tree already caught `3/3` hard negatives, but Advocate inflation and Area Chair score-splitting still softened `hard_weak_01` to `3/2` and `hard_weak_02` to `2/1`. In `v0.8.0`, anti-sycophancy Advocate discipline + Area Chair's Fatal-Flaw Veto drive all confounded/dropped-method/tautological negatives cleanly down to **`1/4 · 1/4` (`REJECT`)** while keeping real award-winning positive controls at **`4/4 · 3/4` (`PASS`)**.)*
 
 ## Stress-Testing Against Real Rejected / Withdrawn Papers (Local Only)
 
